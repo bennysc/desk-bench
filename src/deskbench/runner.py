@@ -16,7 +16,7 @@ from .actions import TOOLS, BadAction, parse
 from .env import ROOT, ContainerEnv, EnvError, Setup
 from .geometry import TOLERANCE
 from .models import Model, ProviderError, chat
-from .oracle import Oracle
+from .oracle import Scripted
 from .runlog import RunLog, read_jsonl
 from .task import CANARY, Task, ready, score
 
@@ -74,7 +74,7 @@ def trimmed(messages: list[dict[str, Any]], keep: int, most: int) -> list[dict[s
 
 def run_task(
     task: Task,
-    model: Model | Oracle,
+    model: Model | Scripted,
     setup: Setup = "standard",
     out: Path | None = None,
     limits: Limits | None = None,
@@ -106,6 +106,7 @@ def run_task(
         "tokens_out": 0,
         "bad_actions": 0,
         "requests_sent": 0,
+        "cut_off": 0,
         "late": 0,
         "tokens_cached": 0,
         "tokens_reasoning": 0,
@@ -141,7 +142,7 @@ def run_task(
 
 def _loop(
     task: Task,
-    model: Model | Oracle,
+    model: Model | Scripted,
     env: ContainerEnv,
     log: RunLog,
     limits: Limits,
@@ -150,7 +151,6 @@ def _loop(
 ) -> list[dict[str, Any]] | None:
     """Returns what was in the drawing when the first change was sent, if one was."""
     at_change: list[dict[str, Any]] | None = None
-    last: list[dict[str, Any]] | None = None
     coords = COORDS[model.coords].format(w=size[0], h=size[1])
     png = env.screenshot()
     messages: list[dict[str, Any]] = [
@@ -167,7 +167,7 @@ def _loop(
         log.shot(step, png)
         t = time.time()
         sending = trimmed(messages, limits.keep_shots, limits.max_shots)
-        if isinstance(model, Oracle):
+        if isinstance(model, Scripted):
             data = model.reply(sending, env)
         else:
             data = chat(model, sending, TOOLS, session=log.path.name)
@@ -189,11 +189,15 @@ def _loop(
         messages.append({"role": "assistant", "content": None, **keep})
         if not calls:
             idle += 1
-            log.agent(step, **seen, note="no tool call")
+            cut = seen["finish"] == "length"
+            res["cut_off"] += cut
+            log.agent(step, **seen, note="cut off" if cut else "no tool call")
             if idle >= limits.idle_turns:
                 res["end"] = "no_action"
                 return at_change
-            messages.append({"role": "user", "content": "Call one tool to act, or call done if the task is finished."})
+            why = "Your reply reached the length limit before it called a tool. " if cut else ""
+            ask = why + "Call one tool to act, or call done if the task is finished."
+            messages.append({"role": "user", "content": ask})
             continue
         for extra in calls[1:]:
             messages.append(
@@ -224,13 +228,11 @@ def _loop(
             state = env.state()
             log.env(step, state, action=vars(action), **timing)
             png = env.screenshot()
-            coming = task.stages[res["requests_sent"] :]
-            if coming and ready(coming[0], state["entities"], state["cmdline"]["prompt"], last):
-                last = state["entities"]
-                at_change = at_change or last
+            if ready(task, res["requests_sent"], state["entities"], state["cmdline"]["prompt"]):
+                at_change = at_change or state["entities"]
+                news = f" {NEWS}{task.stages[res['requests_sent']].prompt}"
                 res["requests_sent"] += 1
                 res.setdefault("request_steps", []).append(step)
-                news = f" {NEWS}{coming[0].prompt}"
         messages.append(
             {
                 "role": "user",

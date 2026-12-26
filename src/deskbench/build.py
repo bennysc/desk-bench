@@ -18,7 +18,7 @@ from .hand import perform
 from .oracle import Oracle, compile_steps
 from .recipes import EXACT
 from .runner import Limits, run_task
-from .task import Op, Step, Task
+from .task import Op, Step, Task, ready
 from .templates import PUBLIC, make
 
 MOST_ACTIONS = 60  # an oracle needing more than this leaves too little of the 100-step limit for a model
@@ -107,6 +107,15 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
         if compare(before, now)["passed"]:
             bad.append(f"ignoring change {k} passes")
         before = now
+
+    # Each request goes out when the one before it is finished, and not earlier.
+    at = n
+    for k, stage in enumerate(task.stages):
+        if not ready(task, k, states[at], "Command:"):
+            bad.append(f"change {k + 1} is never sent to an agent that finishes everything first")
+        if k and any(ready(task, k, states[q], "Command:") for q in range(at - len(task.stages[k - 1].steps) + 1)):
+            bad.append(f"change {k + 1} is sent before change {k} is finished")
+        at += len(stage.steps)
 
     # Every command is needed.
     every = [*task.steps, *(s for stage in task.stages for s in stage.steps)]

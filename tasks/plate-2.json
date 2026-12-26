@@ -71,12 +71,6 @@
  "stages": [
   {
    "prompt": "The middle hole needs to be 6 mm lower. Leave everything else where it is.",
-   "after": [
-    "circle",
-    45.0,
-    40.0,
-    11.0
-   ],
    "steps": [
     {
      "cmd": "move",

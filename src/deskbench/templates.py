@@ -10,7 +10,6 @@ import math
 from collections.abc import Callable
 from random import Random
 
-from .geometry import circle
 from .task import Stage, Step, Task
 
 Template = Callable[[Random, int], Task]
@@ -53,7 +52,6 @@ def plate(rng: Random, i: int) -> Task:
         stages=[
             Stage(
                 prompt=f"The middle hole needs to be {down} mm lower. Leave everything else where it is.",
-                after=circle(w / 2, h / 2, big).to_json(),
                 steps=[{"cmd": "move", "handles": ["@centre"], "delta": [0, -down]}],
             )
         ],
@@ -107,7 +105,6 @@ def flange(rng: Random, i: int) -> Task:
         stages=[
             Stage(
                 prompt=f"The bore has to be {bigger} mm in diameter, not {bore}. Nothing else changes.",
-                after=circle(0, 0, bore / 2).to_json(),
                 steps=[{"cmd": "scale", "handles": ["@bore"], "base": [0, 0], "factor": bigger / bore}],
             )
         ],
@@ -315,7 +312,6 @@ def revisions(rng: Random, i: int) -> Task:
     wide, up, lower = d + rng.choice([4, 5]), rng.choice([8, 9]), rng.choice([6, 7])
     xs = [edge + gap * k for k in range(count)]
     holes: list[Step] = [{"id": f"h{k}", "cmd": "circle", "center": [x, h / 2], "radius": d / 2} for k, x in enumerate(xs)]  # fmt: skip
-    second, last = circle(xs[1], h / 2, d / 2), circle(xs[-1], h / 2, d / 2)
     return Task(
         id=f"revisions-{i}",
         template="revisions",
@@ -328,18 +324,15 @@ def revisions(rng: Random, i: int) -> Task:
         stages=[
             Stage(
                 prompt=f"Make the second hole from the left {wide} mm in diameter instead. The others stay as they are.",
-                after=second.to_json(),
                 steps=[{"cmd": "scale", "handles": ["@h1"], "base": [xs[1], h / 2], "factor": wide / d}],
             ),
             Stage(
                 prompt=f"Now move the last hole on the right {up} mm up.",
-                after=last.to_json(),
                 steps=[{"cmd": "move", "handles": [f"@h{count - 1}"], "delta": [0, up]}],
             ),
             Stage(
                 prompt="Forget the bigger second hole: it goes back to the same size as the others. Keep the other change, "
                 f"and also move the first hole on the left {lower} mm down.",
-                after=last.to_json(),
                 steps=[
                     {"cmd": "scale", "handles": ["@h1"], "base": [xs[1], h / 2], "factor": d / wide},
                     {"cmd": "move", "handles": ["@h0"], "delta": [0, -lower]},

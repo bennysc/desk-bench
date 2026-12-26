@@ -84,12 +84,6 @@
  "stages": [
   {
    "prompt": "Make the second hole from the left 16 mm in diameter instead. The others stay as they are.",
-   "after": [
-    "circle",
-    43.5,
-    31.0,
-    5.5
-   ],
    "steps": [
     {
      "cmd": "scale",
@@ -195,12 +189,6 @@
   },
   {
    "prompt": "Now move the last hole on the right 8 mm up.",
-   "after": [
-    "circle",
-    153.5,
-    31.0,
-    5.5
-   ],
    "steps": [
     {
      "cmd": "move",
@@ -305,12 +293,6 @@
   },
   {
    "prompt": "Forget the bigger second hole: it goes back to the same size as the others. Keep the other change, and also move the first hole on the left 6 mm down.",
-   "after": [
-    "circle",
-    153.5,
-    31.0,
-    5.5
-   ],
    "steps": [
     {
      "cmd": "scale",

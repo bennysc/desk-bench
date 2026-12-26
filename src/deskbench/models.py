@@ -62,7 +62,7 @@ def chat(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]],
     *,
-    max_tokens: int = 8000,
+    max_tokens: int = 32000,  # 8000 cut off a slow thinker in the middle of its geometry, again and again
     private: bool = False,
     session: str = "",
     tries: int = 5,
@@ -88,7 +88,9 @@ def chat(
     last = ""
     for attempt in range(tries):
         try:
-            r = httpx.post(URL, json=body, headers={"Authorization": f"Bearer {api_key()}"}, timeout=240)
+            r = httpx.post(
+                URL, json=body, headers={"Authorization": f"Bearer {api_key()}"}, timeout=httpx.Timeout(900, connect=30)
+            )
             if r.status_code == 200:
                 data: dict[str, Any] = r.json()
                 if data.get("choices") and not data["choices"][0].get("error"):

@@ -79,7 +79,7 @@ def test_progress_counts_only_the_work_asked_for():
 
 
 def changed_task() -> Task:
-    stage = Stage("Lower it by 9", ["circle", 50, 30, 8], [], [["circle", 10, 10, 3], ["circle", 50, 21, 8]])
+    stage = Stage("Lower it by 9", [], [["circle", 10, 10, 3], ["circle", 50, 21, 8]])
     return Task("t", "t", "short", "", [[0, 0], [1, 1]], [], stages=[stage],
                 goal=[["circle", 10, 10, 3], ["circle", 50, 30, 8]])  # fmt: skip
 
@@ -108,12 +108,22 @@ def test_change_is_judged_from_where_the_object_really_was():
     assert not r["passed"] and r["progress"] == 1 and r["change"] == {"sent": 0}
 
 
-def test_a_request_waits_for_its_object_and_for_an_answer_to_the_last_one():
-    [stage] = changed_task().stages
-    off = [circle(10, 10, 3), circle(51, 30, 8)]
-    assert ready(stage, off, "Command: ") and not ready(stage, off, "CIRCLE Specify radius")
-    assert not ready(stage, [circle(10, 10, 3)], "Command:")
-    assert not ready(stage, off, "Command:", off) and ready(stage, off, "Command:", [circle(10, 10, 3)])
+def test_requests_come_one_at_a_time():
+    a, b = ["circle", 10, 10, 3], ["circle", 50, 30, 8]
+    a2, b2, a3 = ["circle", 10, 10, 5], ["circle", 50, 39, 8], ["circle", 10, 10, 3]
+    stages = [Stage("a", [], [a2, b]), Stage("b", [], [a2, b2]), Stage("a again", [], [a3, b2])]
+    task = Task("t", "t", "short", "", [[0, 0], [1, 1]], [], stages=stages, goal=[a, b])
+
+    def sends(sent, *circles, prompt="Command: ") -> bool:
+        return ready(task, sent, [circle(*c) for c in circles], prompt)
+
+    assert sends(0, a[1:], (51, 30, 8))  # 1 mm off is close enough
+    assert not sends(0, a[1:], prompt="CIRCLE Specify radius") and not sends(0, b[1:])
+    assert not sends(1, a[1:], b[1:])  # the first change is not made yet
+    assert not sends(1, a2[1:]) and sends(1, a2[1:], b[1:])  # what the second is about must exist
+    assert not sends(1, a[1:], a2[1:], b[1:])  # old hole left behind
+    assert not sends(2, a2[1:], b[1:]) and sends(2, a2[1:], b2[1:])
+    assert not sends(3, a3[1:], b2[1:])
 
 
 def test_old_screenshots_are_dropped_in_batches():

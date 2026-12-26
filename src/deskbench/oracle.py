@@ -37,20 +37,31 @@ def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
     raise ValueError(f"unknown step {op[0]!r}")
 
 
-class Oracle:
-    id = short = "oracle"
+class Scripted:
+    """An agent without a model behind it. It gets the same messages and answers with the same tool calls."""
+
+    id = short = "scripted"
     coords: CoordSpace = "pixels"
+    n = 0
+
+    def next(self, news: str, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
+        raise NotImplementedError
+
+    def reply(self, messages: list[dict[str, Any]], env: ContainerEnv) -> dict[str, Any]:
+        name, args = self.next(" ".join(p.get("text", "") for p in messages[-1]["content"]), env)
+        self.n += 1
+        call = {"id": f"s{self.n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        return {"choices": [{"message": {"content": None, "tool_calls": [call]}, "finish_reason": "tool_calls"}]}
+
+
+class Oracle(Scripted):
+    id = short = "oracle"
 
     def __init__(self, task: Task) -> None:
         self.todo = list(task.oracle)
         self.later = {s.prompt: s.oracle for s in task.stages}
-        self.n = 0
 
-    def reply(self, messages: list[dict[str, Any]], env: ContainerEnv) -> dict[str, Any]:
-        text = " ".join(p.get("text", "") for p in messages[-1]["content"])
-        for prompt in [p for p in self.later if p in text]:
+    def next(self, news: str, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
+        for prompt in [p for p in self.later if p in news]:
             self.todo += self.later.pop(prompt)
-        name, args = to_call(self.todo.pop(0), env) if self.todo else ("done", {"summary": "Finished."})
-        self.n += 1
-        call = {"id": f"o{self.n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
-        return {"choices": [{"message": {"content": None, "tool_calls": [call]}, "finish_reason": "tool_calls"}]}
+        return to_call(self.todo.pop(0), env) if self.todo else ("done", {"summary": "Finished."})

@@ -24,10 +24,9 @@ Op = list[Any]
 
 @dataclass
 class Stage:
-    """A new request, sent once `after` exists in the drawing and no command is running."""
+    """A new request, sent while the agent works. See `ready` for when."""
 
     prompt: str
-    after: list[Any]  # a fact
     steps: list[Step]
     goal: list[list[Any]] = field(default_factory=list)
     oracle: list[Op] = field(default_factory=list)
@@ -84,14 +83,29 @@ LOOSE = 5.0  # mm. Close enough to count as "the hole they drew", even if it is 
 Entities = list[dict[str, Any]]
 
 
-def ready(stage: Stage, entities: Entities, prompt: str, at_last_request: Entities | None = None) -> bool:
-    """Whether the next request can be sent: its object exists, nothing is running, and the last request got a response."""
-    if prompt.strip() != "Command:":
+def ready(task: Task, sent: int, entities: Entities, prompt: str) -> bool:
+    """Whether request number `sent` can go out now.
+
+    No command may be running, what it is about must exist, and the request before it must have been carried out.
+    "Loosely" is enough for both, so a small mistake does not block the rest of the task.
+    """
+    if sent >= len(task.stages) or prompt.strip() != "Command:":
         return False
-    now, after = facts(entities), Fact.of(stage.after)
-    if at_last_request is not None and compare(now, facts(at_last_request))["passed"]:
-        return False
-    return any(error(after, f) <= LOOSE for f in now)
+    now = facts(entities)
+    goals = [[Fact.of(f) for f in g] for g in (task.goal, *(s.goal for s in task.stages))]
+
+    def only_in(these: list[Fact], those: list[Fact]) -> list[Fact]:
+        return [f for f in these if all(error(f, g) > 1e-6 for g in those)]
+
+    about = only_in(goals[sent], goals[sent + 1])
+    made = only_in(goals[sent], goals[sent - 1]) if sent else []
+    replaced = only_in(goals[sent - 1], goals[sent]) if sent else []
+    # A hole that should have moved 3 mm is within LOOSE before it moves, so it must also be nearer its new place.
+    done = all(
+        any(error(f, g) <= LOOSE and all(error(f, g) < error(old, g) for old in replaced) for g in now) for f in made
+    )
+    left_behind = any(error(old, g) <= TOLERANCE for old in replaced for g in now)
+    return done and not left_behind and all(any(error(f, g) <= LOOSE for g in now) for f in about)
 
 
 def score(

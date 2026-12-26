@@ -84,12 +84,6 @@
  "stages": [
   {
    "prompt": "The bore has to be 42 mm in diameter, not 36. Nothing else changes.",
-   "after": [
-    "circle",
-    0.0,
-    0.0,
-    18.0
-   ],
    "steps": [
     {
      "cmd": "scale",

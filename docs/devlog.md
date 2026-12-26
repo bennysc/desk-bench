@@ -54,8 +54,8 @@ under the view cube, and one selected an object partly hidden by it. Clicks now 
 floats over the drawing.
 
 **The oracle takes the test like a model does.** Same loop, same actions, same delivery of changes, same
-grader, at a tolerance of 0.000001 mm where models get 0.01. All 20 public tasks get a perfect score at two
-screen sizes, with commands on and off. The drawing is also compared after every step.
+grader, at a tolerance of 0.000001 mm where models get 0.01. All 20 public tasks get a perfect score, both
+with commands off at 1920x1080 and with commands on at 1280x720. The drawing is also compared after every step.
 
 **We plant mistakes to test the checks.** A value off by 0.0001 mm, two clicks swapped, a command left open, a
 change ignored, an extra circle, a wrong goal, a typed command name, a wasted step. All are caught.
@@ -69,7 +69,17 @@ counts. For a visual match we score how much of the gap between start and refere
 material, near-misses scored 0.96 to 0.99, a colour that was clearly off 0.66, and the untouched start 0. One weakness:
 fixing only the blur scored 0.05, because colour dominates the measure.
 
+**Agents that cheat score zero.** Doing nothing and claiming success earns no progress on any of the 20 tasks.
+Random clicking passes none of the four tasks we tried it on. Typed commands work in the standard setup and do nothing in controls
+only. The answer is nowhere in the container the app runs in.
+
 ### Bugs in our own harness
+- Requests in the middle of a task went out whenever anything changed, so they piled up. The third one also
+  waited for a hole in a place it had already left. Sonnet did everything it was asked and was still marked
+  as failed. The oracle missed it because it works through requests in order, however early they come. A
+  request now waits until the one before it is carried out, and the builder checks the timing. Those runs are void.
+- Replies were limited to 8,000 tokens. GLM was cut off nine times while still working out geometry, and had to
+  start again each time. The limit is now 32,000, and replies that still get cut off are counted.
 - Line breaks inside typed text never reached the app as Enter.
 - Runs started in the same millisecond shared a folder name and overwrote each other. Those batches were
   thrown away.
