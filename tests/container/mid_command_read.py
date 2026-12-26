@@ -3,6 +3,7 @@
 The mid-task trigger depends on this. Compares screen, command line, and undo history before and after
 a burst of reads, with a no-read control pair to show what changes by itself (a blinking caret).
 """
+
 import re
 import subprocess
 import sys
@@ -45,10 +46,18 @@ try:
     got = facts(e.ents())
     undo = len(e.call("drawing.inspect")["undo"])
     for name, ok, detail in (
-        ("command still waiting for a radius", bool(s2["cmdline"]["prompt"]) and s2["cmdline"]["prompt"] == s1["cmdline"]["prompt"], s2["cmdline"]["prompt"]),
+        (
+            "command still waiting for a radius",
+            bool(s2["cmdline"]["prompt"]) and s2["cmdline"]["prompt"] == s1["cmdline"]["prompt"],
+            s2["cmdline"]["prompt"],
+        ),
         ("command line unchanged", s1["cmdline"] == s2["cmdline"], ""),
         ("undo history and view unchanged", (s1["undo"], s1["view"]) == (s2["undo"], s2["view"]), s2["undo"]),
-        ("screen unchanged beyond control pair", after <= max(control, 60), f"control {control}px, after reads {after}px"),
+        (
+            "screen unchanged beyond control pair",
+            after <= max(control, 60),
+            f"control {control}px, after reads {after}px",
+        ),
         ("nothing drawn by reading", n == 0, n),
         ("command finishes normally", got == [("circle", 10.0, 10.0, 3.0)], got),
         ("one undo step for the circle", undo == s0["undo"] + 1, undo),

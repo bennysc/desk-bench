@@ -1,0 +1,123 @@
+"""Runs inside the app container. One JSON request per stdin line, one JSON reply per stdout line.
+
+The container has no network, so stdin and stdout are the only way in or out. Standard library only.
+"""
+
+import base64
+import json
+import subprocess
+import sys
+import time
+import traceback
+from typing import Any
+
+from gui_env import Env
+
+BUTTONS = {"left": 1, "middle": 2, "right": 3}
+
+
+class Server:
+    def __init__(self) -> None:
+        self.e: Any = None
+        self.log_at = 0
+
+    def reset(self, size: list[int], scale: float, setup: list[list[Any]]) -> dict[str, Any]:
+        self.e = Env(10, tuple(size), scale)
+        self.e.check(scale)
+        for command, params in setup:
+            self.e.ex(command, params)
+            time.sleep(0.5)
+        return {"boot_s": round(self.e.boot, 2)}
+
+    def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        e = self.e
+        t, late = time.time(), getattr(e, "late", 0)
+        if name == "wait":
+            time.sleep(args["seconds"])
+        else:
+            before = e.frames()
+            self.send(name, args)
+            e.settle(before)
+        return {"act_s": round(time.time() - t, 3), "settled": getattr(e, "late", 0) == late}
+
+    def send(self, name: str, a: dict[str, Any]) -> None:
+        e = self.e
+        if name in ("click", "double_click"):
+            f = e.frames()
+            e.x("mousemove", a["x"], a["y"])
+            e.settle(f, 2)
+            n = 2 if name == "double_click" else 1
+            e.x("click", "--repeat", n, "--delay", 90, BUTTONS[a.get("button", "left")])
+        elif name == "move":
+            e.x("mousemove", a["x"], a["y"])
+        elif name == "drag":
+            x0, y0, x1, y1 = a["x1"], a["y1"], a["x2"], a["y2"]
+            e.x("mousemove", x0, y0)
+            time.sleep(0.1)
+            e.x("mousedown", BUTTONS[a.get("button", "left")])
+            for k in range(1, 13):
+                e.x("mousemove", round(x0 + (x1 - x0) * k / 12), round(y0 + (y1 - y0) * k / 12))
+                time.sleep(0.03)
+            e.x("mouseup", BUTTONS[a.get("button", "left")])
+        elif name == "scroll":
+            e.x("mousemove", a["x"], a["y"])
+            e.x("click", "--repeat", a["amount"], "--delay", 60, 4 if a["direction"] == "up" else 5)
+        elif name == "type":
+            e.x("type", "--delay", "25", "--", a["text"])
+        elif name == "key":
+            e.x("key", "--", a["keys"])
+        else:
+            raise ValueError(f"unknown action {name}")
+
+    def screenshot(self) -> dict[str, Any]:
+        r = subprocess.run(["import", "-window", "root", "png:-"], env=self.e.env, capture_output=True, check=True)
+        return {"png": base64.b64encode(r.stdout).decode()}
+
+    def state(self) -> dict[str, Any]:
+        """Everything the environment log records. None of it is shown to the agent."""
+        e = self.e
+        ui, cmd, drawing = e.call("ui.inspect"), e.call("cmdline.state"), e.call("drawing.inspect")
+        with open(e.dir + "/app.log", errors="replace") as f:
+            f.seek(self.log_at)
+            app_log = f.read()
+            self.log_at = f.tell()
+        return {
+            "entities": e.ex("entities", {"limit": 5000})["entities"],
+            "cmdline": {"prompt": cmd["prompt"], "buffer": cmd["buffer"], "history": cmd["history"][-12:]},
+            "undo": len(drawing["undo"]),
+            "view": ui["view"],
+            "window": ui["window"],
+            "canvas": ui["canvasRect"],
+            "focus": ui["focus"].get("id"),
+            "app_log": app_log[-4000:],
+        }
+
+    def execute(self, command: str, params: dict[str, Any]) -> Any:
+        return self.e.ex(command, params)
+
+    def close(self) -> dict[str, Any]:
+        if self.e:
+            self.e.close()
+            self.e = None
+        return {}
+
+
+def main() -> None:
+    out, sys.stdout = sys.stdout, sys.stderr  # nothing else may write to the reply channel
+    s = Server()
+    for line in sys.stdin:
+        req = json.loads(line)
+        op = req.pop("op")
+        try:
+            reply = {"ok": True, "result": getattr(s, op)(**req)}
+        except Exception as ex:
+            dead = s.e is not None and s.e.app.poll() is not None
+            reply = {"ok": False, "error": repr(ex)[:800], "app_dead": dead, "trace": traceback.format_exc()[-1500:]}
+        out.write(json.dumps(reply) + "\n")
+        out.flush()
+        if op == "close":
+            break
+
+
+if __name__ == "__main__":
+    main()

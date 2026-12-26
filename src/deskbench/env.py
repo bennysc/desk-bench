@@ -1,0 +1,99 @@
+"""Host side of one app container."""
+
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+import threading
+import uuid
+from collections import deque
+from pathlib import Path
+from types import TracebackType
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+IMAGE = "deskbench/cadcraft:app"
+
+
+class EnvError(RuntimeError):
+    """The harness or app failed. Never counted as a model failure without a person checking."""
+
+    def __init__(self, message: str, app_dead: bool = False) -> None:
+        super().__init__(message)
+        self.app_dead = app_dead
+
+
+class ContainerEnv:
+    """The app on its own virtual screen, in a container with no network. Talks over stdin and stdout."""
+
+    def __init__(self, image: str = IMAGE, cpus: float = 2, op_timeout: float = 150) -> None:
+        self.name = f"deskbench-{uuid.uuid4().hex[:10]}"
+        self.op_timeout = op_timeout
+        container_dir = Path(__file__).parent / "container"
+        self.proc = subprocess.Popen(
+            ["docker", "run", "-i", "--rm", "--name", self.name, "--network", "none", "--shm-size", "1g"]
+            + ["--cpus", str(cpus), "--memory", "4g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+            + ["-v", f"{ROOT / 'slice'}:/bench:ro", "-v", f"{container_dir}:/server:ro"]
+            + ["-e", "PYTHONPATH=/bench", "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/tmp"]
+            + [image, "python3", "/server/env_server.py"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+        self.stderr: deque[str] = deque(maxlen=60)
+        threading.Thread(target=self._drain, daemon=True).start()
+
+    def _drain(self) -> None:
+        assert self.proc.stderr
+        for line in self.proc.stderr:
+            self.stderr.append(line)
+
+    def call(self, op: str, **kw: Any) -> Any:
+        assert self.proc.stdin and self.proc.stdout
+        timer = threading.Timer(self.op_timeout, self.kill)
+        timer.start()
+        try:
+            self.proc.stdin.write(json.dumps({"op": op, **kw}) + "\n")
+            self.proc.stdin.flush()
+            line = self.proc.stdout.readline()
+        except OSError as ex:
+            raise EnvError(f"container pipe closed during {op}: {''.join(self.stderr)[-800:]}") from ex
+        finally:
+            timer.cancel()
+        if not line:
+            raise EnvError(f"container gone during {op}: {''.join(self.stderr)[-800:]}")
+        reply = json.loads(line)
+        if not reply["ok"]:
+            raise EnvError(f"{op}: {reply['error']}", reply.get("app_dead", False))
+        return reply["result"]
+
+    def reset(self, size: tuple[int, int], scale: float, setup: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+        result: dict[str, Any] = self.call("reset", size=list(size), scale=scale, setup=[list(s) for s in setup])
+        return result
+
+    def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self.call("act", name=name, args=args)
+        return result
+
+    def screenshot(self) -> bytes:
+        return base64.b64decode(self.call("screenshot")["png"])
+
+    def state(self) -> dict[str, Any]:
+        result: dict[str, Any] = self.call("state")
+        return result
+
+    def kill(self) -> None:
+        subprocess.run(["docker", "kill", self.name], capture_output=True)
+
+    def __enter__(self) -> ContainerEnv:
+        return self
+
+    def __exit__(self, t: type[BaseException] | None, v: BaseException | None, tb: TracebackType | None) -> None:
+        try:
+            self.call("close")
+            self.proc.wait(20)
+        except Exception:
+            self.kill()
