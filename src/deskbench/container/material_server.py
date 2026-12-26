@@ -97,7 +97,16 @@ class MaterialServer(SolidServer):
                 script.append({"id": "file.export", "params": {"dir": f"{folder}/{k}", **EXPORT}})
             batch(script, self.build(parts[0]))
             states = [read(f"{folder}/{k}") for k in range(len(parts))]
-        return {"states": states, "names": [[] for _ in parts]}
+        # The names are the settings of all nodes at that time. Nodes are numbered in the order they were made.
+        names, nodes = [], list[dict[str, Any]]()
+        for part in parts:
+            for step in part:
+                if step["cmd"] == "graph.node.add":
+                    nodes.append(dict(step["params"]))
+                elif step["cmd"] == "graph.node.param":
+                    nodes[step["id"] - 1][step["param"]] = step["value"]
+            names.append([dict(n) for n in nodes])
+        return {"states": states, "names": names}
 
     def build(self, start: list[dict[str, Any]]) -> str:
         key = json.dumps(start)
@@ -183,11 +192,39 @@ class MaterialServer(SolidServer):
         return sorted({w["label"] for w in self.e.call("ui.inspect")["widgets"] if w.get("label")})
 
     def spot(self, **where: Any) -> list[int]:
-        """Where a node's plug is on screen. For scripted solutions only."""
-        for p in self.e.look()["ports"]:
+        """Where a node, one of its plugs, or a number of the selected Transformation is on screen. For scripted solutions
+        only."""
+        u = self.e.look()
+        if "field" in where:
+            return self.field(u, where["field"], where["part"])
+        if "output" not in where and "port" not in where:
+            x, y, wide, high = next(n["rect"] for n in u["nodes"] if n["id"] == where["node"])
+            return [round((x + wide / 2) * self.scale), round((y + high / 2) * self.scale)]
+        for p in u["ports"]:
             if all(p[k] == v for k, v in where.items()):
                 return [round(v * self.scale) for v in p["pos"]]
         raise ValueError(f"no plug {where}")
+
+    def field(self, u: dict[str, Any], name: str, part: int) -> list[int]:
+        """The app does not tell where the fields of its Properties are, so look for the last dark bar with a title. They
+        are always this far below it."""
+        x, _, wide, _ = u["graphView"]
+        left, right, high = x + wide, self.e.size[0] / self.scale, self.e.size[1] / self.scale
+        if name == "panel":
+            return [round((left + right) / 2 * self.scale), round(high / 2 * self.scale)]
+        at = round((left + (right - left) * 0.8) * self.scale)
+        crop = f"1x{self.e.size[1]}+{at}+0"
+        r = subprocess.run(["import", "-window", "root", "-crop", crop, "-depth", "8", "gray:-"], capture_output=True, check=True, env=self.e.env)  # fmt: skip
+        dark = [v < 45 for v in r.stdout]
+        need, run, bar = round(14 * self.scale), 0, 0
+        for y in range(round(100 * self.scale), len(dark) - round(24 * self.scale)):
+            run = run + 1 if dark[y] else 0
+            if run == need:
+                bar = y - need // 2
+        if not bar:
+            raise ValueError("no section in the Properties")
+        down, across = {"offset": ((53, 81)[part % 2], 0.89), "matrix": (137, (0.16, 0.4, 0.65, 0.88)[part])}[name]
+        return [round((left + (right - left) * across) * self.scale), round(bar + down * self.scale)]
 
 
 EXPORT = {"format": "png", "depth": 8, "size": SIZE, "pattern": "$(identifier)"}

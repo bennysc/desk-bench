@@ -11,7 +11,7 @@ from collections.abc import Callable
 from random import Random
 from typing import Any
 
-from . import machining, nesting, relinking, resizing, scans, stacking
+from . import machining, nesting, packing, relinking, resizing, scans, stacking
 from .task import Stage, Step, Task
 
 Template = Callable[[Random, int], Task]
@@ -1117,7 +1117,15 @@ PUBLIC: dict[str, Template] = {
         crates,
     )
 }
-PUBLIC |= scans.PUBLIC | nesting.PUBLIC | stacking.PUBLIC | machining.PUBLIC | resizing.PUBLIC | relinking.PUBLIC
+PUBLIC |= (
+    scans.PUBLIC
+    | nesting.PUBLIC
+    | stacking.PUBLIC
+    | machining.PUBLIC
+    | resizing.PUBLIC
+    | relinking.PUBLIC
+    | packing.PUBLIC
+)
 
 
 def make(template: Template, seed: int, i: int) -> Task:

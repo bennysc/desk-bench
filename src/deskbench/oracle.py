@@ -47,6 +47,15 @@ def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
     if op[0] == "pull":  # a wire from one plug to another
         (x1, y1), (x2, y2) = (env.call("spot", **plug) for plug in op[1:])
         return "drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+    if op[0] == "node":
+        x, y = env.call("spot", node=op[1])
+        return "click", {"x": x, "y": y}
+    if op[0] == "field":
+        x, y = env.call("spot", field=op[1], part=op[2])
+        return "click", {"x": x, "y": y}
+    if op[0] == "foot":  # the end of the panel with a node's settings
+        x, y = env.call("spot", field="panel", part=0)
+        return "scroll", {"x": x, "y": y, "direction": "down", "amount": 20}
     if op[0] == "end":  # scroll a panel to its end, which does not depend on how far a notch goes
         x, y = env.call("button", label=op[1])
         return "scroll", {"x": x, "y": y, "direction": op[2], "amount": 20}
