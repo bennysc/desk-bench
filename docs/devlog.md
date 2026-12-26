@@ -250,7 +250,8 @@ four minutes, found a bar of four with a square on one end, and checked every lo
 had helped.
 
 **v0.1 is frozen.** 32 tasks from 16 templates in six apps. On the final version of each task, with three or more counted runs
-for nearly all, Sonnet failed 14 of the 32 more than half the time. Every app has at least two tasks that Sonnet or DeepSeek
+for nearly all, Sonnet failed 12 of the 32 more than half the time. (We first counted 14. Six more runs of `backplane-2` and
+`workshop-2`, made by the agent that wrote them, bring both to three of six.) Every app has at least two tasks that Sonnet or DeepSeek
 failed in every trial. These are trials, used to choose tasks. They are not scores.
 
 **The build was silent for half an hour.** It now makes tasks in parallel, reports each one once it is proven and says how
