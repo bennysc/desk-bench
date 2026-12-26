@@ -636,688 +636,96 @@ def _window_steps(p1: tuple[float, float], p2: tuple[float, float], wall_t: floa
     return out
 
 
-def doorway(rng: Random, i: int) -> Task:
-    """Realistic ~190-shape labelled architectural floor plan (needs_view=True): widen a doorway and cascade clearances."""
-    w_tot, h_tot = 5400.0, 3600.0
-    t_ext, t_int = 200.0, 120.0  # realistic 200 mm exterior and 120 mm interior partition walls
-    # Vertical central hallway: x in [2120, 3080] (960 mm clear width), partitions at [2000..2120] and [3080..3200].
-    hx0, hx1 = 2000.0, 2120.0  # left hallway wall
-    hx2, hx3 = 3080.0, 3200.0  # right hallway wall
-    ym0, ym1 = 1820.0, 1940.0  # horizontal wall dividing upper and lower rooms
-
-    old_w = float(rng.choice([680, 700, 720]))
-    new_w = float(rng.choice([880, 900, 920]))
-    min_clear = float(rng.choice([110, 120, 130]))
-    y_hinge = float(rng.choice([1580, 1610, 1640]))
-    y_latch = y_hinge - old_w
-    new_latch = y_hinge - new_w
-
-    start: list[Step] = []
-
-    def ln(x1: float, y1: float, x2: float, y2: float, sid: str = "") -> None:
-        s: Step = {"cmd": "line", "points": [[x1, y1], [x2, y2]]}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def box(x0: float, y0: float, x1: float, y1: float, sid: str = "") -> None:
-        s: Step = {"cmd": "rectang", "p1": [x0, y0], "p2": [x1, y1]}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def circ(cx: float, cy: float, r: float) -> None:
-        start.append({"cmd": "circle", "center": [cx, cy], "radius": r})
-
-    # --- Exterior double-line walls with 6 windows and 1 entry door (bottom of hallway) ---
-    for y in (0.0, t_ext):
-        ln(0.0 if y == 0 else t_ext, y, 650.0, y)
-        ln(1450.0, y, 2260.0 if y == 0 else hx0, y)
-        if y == t_ext:
-            ln(hx1, y, 2260.0, y)
-            ln(2940.0, y, hx2, y)
-            ln(hx3, y, 3750.0, y)
-        else:
-            ln(2940.0, y, 3750.0, y)
-        ln(4550.0, y, w_tot if y == 0 else w_tot - t_ext, y)
-    start += _window_steps((650, 0), (1450, 0), t_ext, (0, 1))
-    start += _window_steps((3750, 0), (4550, 0), t_ext, (0, 1))
-    start += _door_steps((2260, t_ext), 680.0, t_ext, "h", +1, +1)
-
-    for y in (h_tot, h_tot - t_ext):
-        ln(0.0 if y == h_tot else t_ext, y, 650.0, y)
-        if y == h_tot:
-            ln(1450.0, y, 3750.0, y)
-        else:
-            ln(1450.0, y, hx0, y)
-            ln(hx1, y, hx2, y)
-            ln(hx3, y, 3750.0, y)
-        ln(4550.0, y, w_tot if y == h_tot else w_tot - t_ext, y)
-    start += _window_steps((650, h_tot), (1450, h_tot), t_ext, (0, -1))
-    start += _window_steps((3750, h_tot), (4550, h_tot), t_ext, (0, -1))
-
-    for x in (0.0, t_ext):
-        ln(x, 0.0 if x == 0 else t_ext, x, 650.0)
-        if x == 0:
-            ln(x, 1350.0, x, 2320.0)
-        else:
-            ln(x, 1350.0, x, ym0)
-            ln(x, ym1, x, 2320.0)
-        ln(x, 3020.0, x, h_tot if x == 0 else h_tot - t_ext)
-    start += _window_steps((0, 650), (0, 1350), t_ext, (1, 0))
-    start += _window_steps((0, 2320), (0, 3020), t_ext, (1, 0))
-
-    for x in (w_tot, w_tot - t_ext):
-        ln(x, 0.0 if x == w_tot else t_ext, x, 650.0)
-        if x == w_tot:
-            ln(x, 1350.0, x, 2320.0)
-        else:
-            ln(x, 1350.0, x, ym0)
-            ln(x, ym1, x, 2320.0)
-        ln(x, 3020.0, x, h_tot if x == w_tot else h_tot - t_ext)
-    start += _window_steps((w_tot, 650), (w_tot, 1350), t_ext, (-1, 0))
-    start += _window_steps((w_tot, 2320), (w_tot, 3020), t_ext, (-1, 0))
-
-    # --- Horizontal room dividers ---
-    for y in (ym0, ym1):
-        ln(t_ext, y, hx0, y)
-        ln(hx3, y, w_tot - t_ext, y)
-
-    # --- Left hallway partition (x=2000, 2120) with 2 doors ---
-    for x in (hx0, hx1):
-        ln(x, t_ext, x, 900.0)
-        if x == hx0:
-            ln(x, 1580.0, x, ym0)
-            ln(x, ym1, x, 2200.0)
-        else:
-            ln(x, 1580.0, x, 2200.0)
-        ln(x, 2880.0, x, h_tot - t_ext)
-    start += _door_steps((hx0, 1580.0), 680.0, t_int, "v", -1, -1)
-    start += _door_steps((hx0, 2200.0), 680.0, t_int, "v", +1, -1)
-
-    # --- Right hallway partition (x=3080, 3200) with upper-right door and TARGET OFFICE 2 door ---
-    ln(hx2, t_ext, hx2, y_latch, sid="wall_l")
-    ln(hx3, t_ext, hx3, y_latch, sid="wall_r")
-    ln(hx2, y_hinge, hx2, 2200.0)
-    ln(hx3, y_hinge, hx3, ym0)
-    ln(hx3, ym1, hx3, 2200.0)
-    ln(hx2, 2880.0, hx2, h_tot - t_ext)
-    ln(hx3, 2880.0, hx3, h_tot - t_ext)
-    start += _door_steps((hx3, 2200.0), 680.0, t_int, "v", +1, +1)
-    start += _door_steps((hx3, y_hinge), old_w, t_int, "v", -1, +1, prefix="td")
-
-    # --- Furnishings in the 3 untouched rooms (~95 shapes) ---
-    # Kitchen (upper-left)
-    box(200, 3000, 1820, 3400)
-    box(200, 2240, 560, 3000)
-    box(660, 3060, 1080, 3340)
-    box(700, 3100, 870, 3300)
-    box(900, 3100, 1040, 3300)
-    circ(785, 3200, 24)
-    circ(970, 3200, 24)
-    box(1220, 3050, 1640, 3350)
-    for sx, sy, sr in ((1320, 3130, 55), (1530, 3130, 65), (1320, 3270, 65), (1530, 3270, 50)):
-        circ(sx, sy, sr)
-        circ(sx, sy, sr * 0.4)
-    box(920, 2120, 1520, 2520)
-    for cx in (1040, 1220, 1400):
-        circ(cx, 2620, 75)
-        circ(cx, 2040, 75)
-
-    # Lounge (lower-left)
-    box(300, 300, 1340, 680)
-    ln(300, 400, 1340, 400)
-    ln(640, 400, 640, 680)
-    ln(990, 400, 990, 680)
-    box(300, 760, 660, 1340)
-    ln(400, 760, 400, 1340)
-    ln(400, 1050, 660, 1050)
-    box(780, 840, 1320, 1240)
-    box(840, 900, 1260, 1180)
-    circ(1640, 460, 110)
-    circ(1640, 460, 40)
-    box(1500, 1420, 1880, 1740)
-
-    # Conference (upper-right)
-    box(3660, 2360, 4760, 3000)
-    box(3740, 2440, 4680, 2920)
-    for cx in (3840, 4210, 4580):
-        box(cx - 100, 3050, cx + 100, 3230)
-        box(cx - 100, 2130, cx + 100, 2310)
-    box(4830, 2580, 5020, 2780)
-    box(4920, 2020, 5140, 2420)
-    # Hallway mat & plants
-    box(2360, 260, 2860, 520)
-    circ(2340, 3220, 70)
-    circ(2860, 3220, 70)
-
-    # --- Room labels (stay unchanged) ---
-    start += [
-        {"cmd": "text", "at": [840, 2740], "height": 95, "text": "KITCHEN"},
-        {"cmd": "text", "at": [860, 1520], "height": 95, "text": "LOUNGE"},
-        {"cmd": "text", "at": [2300, 1780], "height": 95, "text": "HALLWAY"},
-        {"cmd": "text", "at": [3780, 2630], "height": 95, "text": "CONFERENCE"},
-        {"cmd": "text", "at": [3960, 600], "height": 95, "text": "OFFICE 2"},
-    ]
-
-    # --- OFFICE 2 (lower-right: x in [3200, 5200], y in [200, 1820]) ---
-    # 1. Wall Cabinet against left wall: clear of OLD latch jamb, crowded by NEW latch jamb!
-    cab_h = 280.0
-    cab_top = y_latch - float(rng.choice([135, 145, 155]))
-    cab_bot = cab_top - cab_h
-    box(hx3, cab_bot, hx3 + 300.0, cab_top, sid="cab_box")
-    ln(hx3, (cab_bot + cab_top) / 2, hx3 + 300.0, (cab_bot + cab_top) / 2, sid="cab_div")
-    dy_cab = (new_latch - min_clear) - cab_top  # negative (moves down)
-
-    # 2. Desk across the door swing: crowded by enlarged 90-degree swing arc!
-    desk_w, desk_h = 380.0, 680.0
-    desk_x0 = hx3 + old_w + float(rng.choice([135, 145, 155]))
-    desk_y0 = y_hinge - 520.0
-    box(desk_x0, desk_y0, desk_x0 + desk_w, desk_y0 + desk_h, sid="desk_box")
-    ln(desk_x0 + desk_w / 2, desk_y0 + 100.0, desk_x0 + desk_w / 2, desk_y0 + desk_h - 100.0, sid="desk_div")
-    dx_desk = (hx3 + new_w + min_clear) - desk_x0  # positive (moves right)
-
-    # 3. Printer Stand to the right of the Desk: domino-pushed when Desk shifts right!
-    pr_w, pr_h = 260.0, 360.0
-    pr_x0 = desk_x0 + desk_w + float(rng.choice([135, 145, 155]))
-    pr_y0 = desk_y0 + 160.0
-    box(pr_x0, pr_y0, pr_x0 + pr_w, pr_y0 + pr_h, sid="pr_box")
-    ln(pr_x0, pr_y0 + pr_h / 2, pr_x0 + pr_w, pr_y0 + pr_h / 2, sid="pr_div")
-    new_desk_x1 = desk_x0 + dx_desk + desk_w
-    dx_pr = (new_desk_x1 + min_clear) - pr_x0
-
-    # 4. Untouched Bookshelf along bottom-right wall (clear of everything even after edits)
-    box(4160.0, t_ext, 5040.0, t_ext + 260.0)
-    ln(4450.0, t_ext, 4450.0, t_ext + 260.0)
-    ln(4750.0, t_ext, 4750.0, t_ext + 260.0)
-
-    zoom_box = around(hx2 - 120.0, t_ext - 40.0, w_tot - t_ext + 60.0, ym0 + 40.0)
-    steps: list[Step] = [
-        {"cmd": "view", "p1": zoom_box[0], "p2": zoom_box[1]},
-        {"cmd": "move", "handles": ["@cab_box", "@cab_div"], "delta": [0.0, dy_cab]},
-        {"cmd": "move", "handles": ["@td_ljamb"], "delta": [0.0, new_latch - y_latch]},
-        {"cmd": "trim", "handle": "@wall_l", "pick": [hx2, (y_latch + new_latch) / 2]},
-        {"cmd": "trim", "handle": "@wall_r", "pick": [hx3, (y_latch + new_latch) / 2]},
-        {"cmd": "scale", "handles": ["@td_leaf", "@td_arc"], "base": [hx3, y_hinge], "factor": new_w / old_w},
-        {"cmd": "move", "handles": ["@desk_box", "@desk_div"], "delta": [dx_desk, 0.0]},
-        {"cmd": "move", "handles": ["@pr_box", "@pr_div"], "delta": [dx_pr, 0.0]},
-    ]
-    # Second independent route: erase and redraw the wall faces, latch jamb, door leaf and 3-point swing arc directly.
-    ang_m = math.atan2(-1.0, 1.0)
-    other_way: list[Step] = [
-        {"cmd": "erase", "handles": ["@td_ljamb", "@wall_l", "@wall_r", "@td_leaf", "@td_arc"]},
-        {"cmd": "line", "points": [[hx2, t_ext], [hx2, new_latch]]},
-        {"cmd": "line", "points": [[hx3, t_ext], [hx3, new_latch]]},
-        {"cmd": "line", "points": [[hx2, new_latch], [hx3, new_latch]]},
-        {"cmd": "line", "points": [[hx3, y_hinge], [hx3 + new_w, y_hinge]]},
-        {
-            "cmd": "arc",
-            "p1": [hx3, new_latch],
-            "p2": [hx3 + new_w * math.cos(ang_m), y_hinge + new_w * math.sin(ang_m)],
-            "p3": [hx3 + new_w, y_hinge],
-        },
-        {"cmd": "move", "handles": ["@cab_box", "@cab_div"], "delta": [0.0, dy_cab]},
-        {"cmd": "move", "handles": ["@desk_box", "@desk_div"], "delta": [dx_desk, 0.0]},
-        {"cmd": "move", "handles": ["@pr_box", "@pr_div"], "delta": [dx_pr, 0.0]},
-    ]
-    return Task(
-        id=f"doorway-{i}",
-        template="doorway",
-        kind="long",
-        prompt=f"Widen the doorway between HALLWAY and OFFICE 2 to {n(new_w)} mm by moving its latch (non-hinge) "
-        "jamb, leaving the hinge jamb where it is. Update the door leaf and its 90-degree swing arc to match, "
-        f"and trim the wall cleanly to the new opening. Inside OFFICE 2, every piece of furniture must keep at "
-        f"least {n(min_clear)} mm of clear space from the doorway jambs, from the door's swing path (including the "
-        "open door leaf), and from every other piece of furniture in that room. Move any piece that would be "
-        "closer than that—straight along its wall or straight away from what crowds it—by the minimum distance "
-        "needed, keeping its size and interior lines intact. Leave every other piece of furniture, every label, "
-        "and every other room untouched.",
-        view=around(0.0, 0.0, w_tot, h_tot),
-        start=start,
-        steps=steps,
-        other_ways=[other_way],
-        needs_view=True,
-    )
+def _poly_rotations(
+    cells: list[tuple[int, int]],
+) -> list[tuple[int, int, tuple[tuple[int, int], ...], int]]:
+    """All distinct 90-degree CCW rotations of a polyomino (no flips), normalized to min_x=0, min_y=0."""
+    seen: set[tuple[tuple[int, int], ...]] = set()
+    out: list[tuple[int, int, tuple[tuple[int, int], ...], int]] = []
+    cur = list(cells)
+    for rot_deg in (0, 90, 180, 270):
+        mx, my = min(x for x, _ in cur), min(y for _, y in cur)
+        norm = tuple(sorted((x - mx, y - my) for x, y in cur))
+        if norm not in seen:
+            seen.add(norm)
+            out.append((max(x for x, _ in norm) + 1, max(y for _, y in norm) + 1, norm, rot_deg))
+        cur = [(-y, x) for x, y in cur]
+    return out
 
 
-def motor_swap(rng: Random, i: int) -> Task:
-    """Realistic ~175-shape mechanical drive baseplate (needs_view=True): swap to a drawn replacement motor."""
-    bp_x1 = 326.0
-    bp_y0, bp_y1 = 36.0, 260.0
-    y_shaft = float(rng.choice([144, 148, 152]))
-    x_pump_tip = float(rng.choice([184, 188, 192]))
-    gap_c = float(rng.choice([11, 13, 15]))
-    x_old_tip = x_pump_tip - gap_c
+def _inset_poly(cells: tuple[tuple[int, int], ...], cell: float, inset: float) -> list[tuple[float, float]]:
+    """CCW closed outline polygon of a 4-connected polyomino, inset by `inset` mm from every bay edge."""
+    pts = nesting.outline(cells)
+    m = len(pts)
+    out: list[tuple[float, float]] = []
+    for k in range(m):
+        px, py = pts[k]
+        ax, ay = pts[k - 1]
+        bx, by = pts[(k + 1) % m]
+        dx1, dy1 = px - ax, py - ay
+        l1 = abs(dx1) + abs(dy1)
+        nx1, ny1 = -dy1 / l1, dx1 / l1
+        dx2, dy2 = bx - px, by - py
+        l2 = abs(dx2) + abs(dy2)
+        nx2, ny2 = -dy2 / l2, dx2 / l2
+        out.append((px * cell + inset * (nx1 + nx2), py * cell + inset * (ny1 + ny2)))
+    return out
 
-    # Old motor geometry
-    l_old, w_old, s_old = 62.0, 52.0, 16.0
-    old_x1 = x_old_tip - s_old
-    old_x0 = old_x1 - l_old
-    old_cx = (old_x0 + old_x1) / 2
-    old_dx, old_dy, r_old = 20.0, 17.0, 3.5
 
-    # Replacement motor geometry (wider and longer, larger holes)
-    l_new = float(rng.choice([84, 88, 92]))
-    w_new = float(rng.choice([72, 76]))
-    s_new = float(rng.choice([18, 20]))
-    new_dx = float(rng.choice([30, 32]))
-    new_dy = float(rng.choice([25, 27]))
-    r_new = 5.0
-
-    new_x1 = x_old_tip - s_new
-    new_x0 = new_x1 - l_new
-    new_cx = (new_x0 + new_x1) / 2
-
-    box_clear = float(rng.choice([14, 16]))
-    edge_margin = float(rng.choice([24, 26]))
-
-    # Position initial left baseplate edge so old motor satisfies edge_margin, while new motor violates it by 15..23 mm.
-    old_left_hole_x = old_cx - old_dx
-    bp_x0 = old_left_hole_x - edge_margin - float(rng.choice([4.0, 6.0]))
-    new_left_hole_x = new_cx - new_dx
-    new_bp_x0 = new_left_hole_x - edge_margin
-    dx_edge = new_bp_x0 - bp_x0  # strictly negative (extends left)
-
-    start: list[Step] = []
-
-    def ln(x1: float, y1: float, x2: float, y2: float, sid: str = "") -> None:
-        s: Step = {"cmd": "line", "points": [[x1, y1], [x2, y2]]}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def box(x0: float, y0: float, x1: float, y1: float, sid: str = "") -> None:
-        s: Step = {"cmd": "rectang", "p1": [x0, y0], "p2": [x1, y1]}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def circ(cx: float, cy: float, r: float, sid: str = "") -> None:
-        s: Step = {"cmd": "circle", "center": [cx, cy], "radius": r}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def motor_outline(cx: float, cy: float, length: float, width: float, shaft_len: float, shaft_r: float = 5.0) -> list[tuple[float, float]]:  # fmt: skip
-        x0, x1 = cx - length / 2, cx + length / 2
-        y0, y1 = cy - width / 2, cy + width / 2
-        return [
-            (x0, y0),
-            (x1, y0),
-            (x1, cy - shaft_r),
-            (x1 + shaft_len, cy - shaft_r),
-            (x1 + shaft_len, cy + shaft_r),
-            (x1, cy + shaft_r),
-            (x1, y1),
-            (x0, y1),
+def _make_varied_aisle(
+    rng: Random, gw: int, gh: int, fixed: set[tuple[int, int]], origin: tuple[int, int], target_len: int
+) -> set[tuple[int, int]] | None:
+    """Build a varied connected aisle (T, L, or branched spine) of `target_len` empty bays from `origin`."""
+    dx = origin[0]
+    y_mid = rng.choice([2, 3])
+    aisle: set[tuple[int, int]] = set()
+    for y in range(1, y_mid + 1):
+        if (dx, y) in fixed:
+            return None
+        aisle.add((dx, y))
+    lx = rng.choice([1, 1, 2]) if dx >= 2 else 1
+    rx = rng.choice([gw - 2, gw - 2, gw - 3]) if dx <= gw - 3 else gw - 2
+    for x in range(lx, rx + 1):
+        if (x, y_mid) in fixed:
+            return None
+        aisle.add((x, y_mid))
+    if len(aisle) > target_len:
+        return None
+    cur = aisle | {origin}
+    while len(aisle) < target_len:
+        cands = [
+            (x + ox, y + oy)
+            for x, y in list(aisle)
+            for ox, oy in nesting.SIDES
+            if 1 <= x + ox <= gw - 2
+            and 1 <= y + oy <= gh - 2
+            and (x + ox, y + oy) not in cur
+            and (x + ox, y + oy) not in fixed
+            and sum((x + ox + ax, y + oy + ay) in cur for ax, ay in nesting.SIDES) == 1
         ]
-
-    # --- Drawing sheet border & title block (520 x 320 mm sheet) ---
-    sh_x0, sh_y0, sh_x1, sh_y1 = 0.0, 0.0, 520.0, 320.0
-    box(sh_x0, sh_y0, sh_x1, sh_y1)
-    box(sh_x0 + 8.0, sh_y0 + 8.0, sh_x1 - 8.0, sh_y1 - 8.0)
-
-    # --- Baseplate outer boundary (4 separate lines) ---
-    ln(bp_x0, bp_y0, bp_x0, bp_y1, sid="bp_l")
-    ln(bp_x1, bp_y0, bp_x1, bp_y1)
-    ln(bp_x0, bp_y1, bp_x1, bp_y1, sid="bp_t")
-    ln(bp_x0, bp_y0, bp_x1, bp_y0, sid="bp_b")
-
-    # 6 anchor bolts (2 left corners move with bp_l)
-    anc_off = 15.0
-    circ(bp_x0 + anc_off, bp_y1 - anc_off, 5.0, sid="anc_tl")
-    circ(bp_x0 + anc_off, bp_y0 + anc_off, 5.0, sid="anc_bl")
-    for ax in ((bp_x0 + bp_x1) / 2 + 16.0, bp_x1 - anc_off):
-        circ(ax, bp_y1 - anc_off, 5.0)
-        circ(ax, bp_y0 + anc_off, 5.0)
-
-    # --- Detailed Driven Pump / Gearbox on the right half of baseplate ---
-    box(x_pump_tip, y_shaft - 5.0, x_pump_tip + 22.0, y_shaft + 5.0)
-    box(x_pump_tip + 8.0, y_shaft - 12.0, x_pump_tip + 18.0, y_shaft + 12.0)
-    box(x_pump_tip + 22.0, y_shaft - 20.0, x_pump_tip + 40.0, y_shaft + 20.0)
-    px0, px1 = x_pump_tip + 40.0, x_pump_tip + 106.0
-    py0, py1 = y_shaft - 38.0, y_shaft + 38.0
-    box(px0, py0, px1, py1)
-    for k in range(1, 10):
-        fy = py0 + k * (py1 - py0) / 10
-        ln(px0 + 6.0, fy, px1 - 6.0, fy)
-    for fx in (px0 + 12.0, px1 - 12.0):
-        for fy in (py0 - 10.0, py1 + 10.0):
-            box(fx - 8.0, fy - 7.0, fx + 8.0, fy + 7.0)
-            circ(fx, fy, 3.5)
-    box(px0 + 16.0, py1 + 18.0, px1 - 16.0, py1 + 30.0)
-    for k in range(6):
-        circ(px0 + 20.0 + k * 6.5, py1 + 24.0, 1.8)
-    box(x_pump_tip - 3.0, y_shaft - 26.0, x_pump_tip + 21.0, y_shaft + 26.0)
-    for k in range(1, 5):
-        ln(x_pump_tip, y_shaft - 26.0 + k * 10.4, x_pump_tip + 18.0, y_shaft - 26.0 + k * 10.4)
-    box(212.0, bp_y0 + 12.0, 292.0, bp_y0 + 26.0)
-    box(217.0, bp_y0 + 15.0, 287.0, bp_y0 + 23.0)
-    box(222.0, bp_y1 - 28.0, 292.0, bp_y1 - 12.0)
-    for nx in (226.0, 288.0):
-        for ny in (bp_y1 - 24.0, bp_y1 - 16.0):
-            circ(nx, ny, 1.5)
-    for dx_p, dy_p in ((198.0, bp_y0 + 20.0), (198.0, bp_y1 - 20.0)):
-        circ(dx_p, dy_p, 3.0)
-        ln(dx_p - 5.0, dy_p, dx_p + 5.0, dy_p)
-        ln(dx_p, dy_p - 5.0, dx_p, dy_p + 5.0)
-
-    # --- Current Motor mounted on baseplate ---
-    old_poly = motor_outline(old_cx, y_shaft, l_old, w_old, s_old)
-    start.append({"id": "old_m", "cmd": "pline", "closed": True, "vertices": [[*p] for p in old_poly]})
-    old_holes = [(old_cx + sx * old_dx, y_shaft + sy * old_dy) for sx in (-1, 1) for sy in (-1, 1)]
-    for k, (hx, hy) in enumerate(old_holes):
-        circ(hx, hy, r_old, sid=f"om{k}")
-
-    # --- Junction Box above (CROWDED by wider motor! Slim box with small glands requires zooming to select) ---
-    jb_w, jb_h = 52.0, 14.0
-    jb_x0 = old_cx - jb_w / 2
-    jb_y0 = y_shaft + w_old / 2 + box_clear + 2.0
-    box(jb_x0, jb_y0, jb_x0 + jb_w, jb_y0 + jb_h, sid="jb_box")
-    circ(jb_x0 + 8.0, jb_y0 + jb_h / 2, 1.8, sid="jb_h0")
-    circ(jb_x0 + jb_w - 8.0, jb_y0 + jb_h / 2, 1.8, sid="jb_h1")
-    dy_jb = (y_shaft + w_new / 2 + box_clear) - jb_y0
-
-    # --- Sensor bracket below (stays clear even with larger motor -> untouched) ---
-    sb_y1 = y_shaft - w_new / 2 - box_clear - 6.0
-    box(old_cx - 22.0, sb_y1 - 20.0, old_cx + 22.0, sb_y1)
-    circ(old_cx - 12.0, sb_y1 - 10.0, 3.0)
-    circ(old_cx + 12.0, sb_y1 - 10.0, 3.0)
-
-    # --- Reference Detail Box on right (Replacement Motor rotated 180 deg, shaft pointing left) ---
-    ref_x0, ref_x1 = 358.0, 502.0
-    ref_y0, ref_y1 = 44.0, 276.0
-    box(ref_x0, ref_y0, ref_x1, ref_y1)
-    box(ref_x0 + 4.0, ref_y0 + 4.0, ref_x1 - 4.0, ref_y1 - 4.0)
-    ln(ref_x0 + 4.0, ref_y0 + 38.0, ref_x1 - 4.0, ref_y0 + 38.0)
-    ln(ref_x0 + 4.0, ref_y0 + 20.0, ref_x1 - 4.0, ref_y0 + 20.0)
-    ln(ref_x0 + 56.0, ref_y0 + 4.0, ref_x0 + 56.0, ref_y0 + 38.0)
-    ln(ref_x0 + 100.0, ref_y0 + 4.0, ref_x0 + 100.0, ref_y0 + 38.0)
-
-    ref_cx, ref_cy = (ref_x0 + ref_x1) / 2 + 8.0, (ref_y0 + 38.0 + ref_y1) / 2
-    new_poly_local = motor_outline(0.0, 0.0, l_new, w_new, s_new)
-    ref_poly = [(ref_cx - p[0], ref_cy - p[1]) for p in new_poly_local]
-    start.append({"id": "new_m", "cmd": "pline", "closed": True, "vertices": [[*p] for p in ref_poly]})
-    ref_holes = [(ref_cx - sx * new_dx, ref_cy - sy * new_dy) for sx in (-1, 1) for sy in (-1, 1)]
-    for k, (hx, hy) in enumerate(ref_holes):
-        circ(hx, hy, r_new, sid=f"nm{k}")
-
-    # Labels on untouched areas
-    start += [
-        {"cmd": "text", "at": [46, 282], "height": 9, "text": "DRIVE BASEPLATE ASSY"},
-        {"cmd": "text", "at": [232, 200], "height": 7, "text": "PUMP"},
-        {"cmd": "text", "at": [368, 256], "height": 7, "text": "NEW MOTOR (REF)"},
-        {"cmd": "text", "at": [366, 52], "height": 6, "text": "SCALE 1:1  MM"},
-    ]
-
-    zoom_left = around(new_bp_x0 - 14.0, bp_y0 - 42.0, old_x1 + 28.0, bp_y1 + 12.0)
-    full_view = around(sh_x0, sh_y0, sh_x1, sh_y1)
-    steps: list[Step] = [
-        {"cmd": "view", "p1": zoom_left[0], "p2": zoom_left[1]},
-        {"cmd": "erase", "handles": ["@old_m", "@om0", "@om1", "@om2", "@om3"]},
-        {"cmd": "move", "handles": ["@jb_box", "@jb_h0", "@jb_h1"], "delta": [0.0, dy_jb]},
-        {"cmd": "move", "handles": ["@bp_l", "@anc_tl", "@anc_bl"], "delta": [dx_edge, 0.0]},
-        {"cmd": "extend", "handle": "@bp_t", "pick": [bp_x0 + 15.0, bp_y1]},
-        {"cmd": "extend", "handle": "@bp_b", "pick": [bp_x0 + 15.0, bp_y0]},
-        {"cmd": "view", "p1": full_view[0], "p2": full_view[1]},
-        {
-            "id": "cm",
-            "cmd": "copy",
-            "handles": ["@new_m", "@nm0", "@nm1", "@nm2", "@nm3"],
-            "delta": [new_cx - ref_cx, y_shaft - ref_cy],
-        },
-        {"cmd": "rotate", "handles": ["@cm"], "base": [new_cx, y_shaft], "angle": 180.0},
-    ]
-    # Second independent route: draw new motor & extended plate edges directly instead of copy/rotate/extend.
-    final_poly = motor_outline(new_cx, y_shaft, l_new, w_new, s_new)
-    final_holes = [(new_cx + sx * new_dx, y_shaft + sy * new_dy) for sx in (-1, 1) for sy in (-1, 1)]
-    other_way: list[Step] = [
-        {"cmd": "erase", "handles": ["@old_m", "@om0", "@om1", "@om2", "@om3", "@bp_l", "@bp_t", "@bp_b"]},
-        {"cmd": "pline", "closed": True, "vertices": [[*p] for p in final_poly]},
-        *({"cmd": "circle", "center": [*p], "radius": r_new} for p in final_holes),
-        {"cmd": "move", "handles": ["@jb_box", "@jb_h0", "@jb_h1"], "delta": [0.0, dy_jb]},
-        {"cmd": "move", "handles": ["@anc_tl", "@anc_bl"], "delta": [dx_edge, 0.0]},
-        {"cmd": "line", "points": [[new_bp_x0, bp_y0], [new_bp_x0, bp_y1]]},
-        {"cmd": "line", "points": [[new_bp_x0, bp_y1], [bp_x1, bp_y1]]},
-        {"cmd": "line", "points": [[new_bp_x0, bp_y0], [bp_x1, bp_y0]]},
-    ]
-    return Task(
-        id=f"motor_swap-{i}",
-        template="motor_swap",
-        kind="long",
-        prompt="The drive baseplate on the left holds an existing motor coupled to the pump on its right. Replace "
-        "that motor (its outline and four mounting holes) with the larger replacement motor shown in the framed "
-        "NEW MOTOR (REF) box on the right—leaving the reference box intact. Orient the replacement motor so its "
-        "shaft points right, coaxially aligned with the pump shaft, with the exact same gap between the motor shaft "
-        "tip and the pump shaft tip as the old motor had. Then fix every clearance affected on the baseplate: "
-        f"(1) every mounted accessory (with its holes) must stay at least {n(box_clear)} mm clear of the new "
-        "motor's outer body—shift any crowded accessory straight away from the shaft axis by the minimum distance "
-        f"needed; (2) every motor mounting hole centre must stay at least {n(edge_margin)} mm inside the outer edge "
-        "of the baseplate—if the left edge is too close, extend the baseplate's left edge outward by the minimum "
-        "distance needed and move the two left corner anchor holes by the same distance so their offset from the "
-        "left edge stays unchanged. Leave everything else untouched.",
-        view=around(sh_x0, sh_y0, sh_x1, sh_y1),
-        start=start,
-        steps=steps,
-        other_ways=[other_way],
-        needs_view=True,
-    )
+        if not cands:
+            return None
+        nxt = rng.choice(cands)
+        aisle.add(nxt)
+        cur.add(nxt)
+    return aisle
 
 
-def panel_rev(rng: Random, i: int) -> Task:
-    """Realistic ~210-shape industrial control panel layout (needs_view=True): fan upgrade cascading to duct, rail & lamps."""
-    sh_w, sh_h = 800.0, 600.0
-    # Enclosure & inner sub-panel plate on left
-    ex0, ey0, ex1, ey1 = 18.0, 24.0, 566.0, 564.0
-    px0, py0, px1, py1 = 44.0, 50.0, 540.0, 538.0
-
-    # Old fan cutout in upper-left of inner sub-panel
-    old_pitch = float(rng.choice([70, 74]))
-    old_bore_r = 34.0
-    old_screw_r = 2.2
-    m_left = float(rng.choice([28, 32]))
-    m_top = float(rng.choice([28, 32]))
-    old_fx = px0 + m_left + old_pitch / 2
-    old_fy = py1 - m_top - old_pitch / 2
-
-    # Replacement fan cutout (shown in reference box on right): larger bore, wider pitch, larger screws
-    new_pitch = float(rng.choice([102, 108, 114]))
-    new_bore_r = 50.0
-    new_screw_r = 3.0
-    # Same top & left mounting-hole-centre margins from inner sub-panel edges!
-    new_fx = px0 + m_left + new_pitch / 2
-    new_fy = py1 - m_top - new_pitch / 2
-
-    duct_gap = float(rng.choice([18, 22]))
-    lamp_gap = float(rng.choice([20, 24]))
-
-    start: list[Step] = []
-
-    def ln(x1: float, y1: float, x2: float, y2: float, sid: str = "") -> None:
-        s: Step = {"cmd": "line", "points": [[x1, y1], [x2, y2]]}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def box(x0: float, y0: float, x1: float, y1: float, sid: str = "") -> None:
-        s: Step = {"cmd": "rectang", "p1": [x0, y0], "p2": [x1, y1]}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    def circ(cx: float, cy: float, r: float, sid: str = "") -> None:
-        s: Step = {"cmd": "circle", "center": [cx, cy], "radius": r}
-        if sid:
-            s["id"] = sid
-        start.append(s)
-
-    # Outer sheet & enclosure + sub-panel + 4 studs + hinges + latch
-    box(0.0, 0.0, sh_w, sh_h)
-    box(ex0, ey0, ex1, ey1)
-    box(px0, py0, px1, py1)
-    for sx in (px0 + 10.0, px1 - 10.0):
-        for sy in (py0 + 10.0, py1 - 10.0):
-            circ(sx, sy, 4.0)
-    # Hinges on left, latch on right
-    for hy in (140.0, 440.0):
-        box(ex0 - 10.0, hy - 20.0, ex0, hy + 20.0)
-    box(ex1, 274.0, ex1 + 12.0, 314.0)
-    circ(ex1 + 6.0, 294.0, 3.0)
-
-    # --- Old cooling fan cutout (5 entities: bore + 4 small corner screw holes) ---
-    circ(old_fx, old_fy, old_bore_r, sid="of_bore")
-    for k, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        circ(old_fx + sx * old_pitch / 2, old_fy + sy * old_pitch / 2, old_screw_r, sid=f"of_{k}")
-
-    # --- Vertical wire duct right of fan (CROWDED by larger fan!) ---
-    old_fan_right = old_fx + old_pitch / 2 + old_screw_r
-    new_fan_right = new_fx + new_pitch / 2 + new_screw_r
-    dv_w = 28.0
-    dv_x0 = old_fan_right + duct_gap + float(rng.choice([4.0, 6.0]))  # valid before, crowded by new fan!
-    dv_y0, dv_y1 = 306.0, py1 - 18.0
-    box(dv_x0, dv_y0, dv_x0 + dv_w, dv_y1, sid="dv_box")
-    circ(dv_x0 + dv_w / 2, dv_y0 + 18.0, 3.0, sid="dv_h0")
-    circ(dv_x0 + dv_w / 2, dv_y1 - 18.0, 3.0, sid="dv_h1")
-    dx_duct = (new_fan_right + duct_gap) - dv_x0  # positive (moves right)
-
-    # --- Upper DIN rail to the right of vertical wire duct (must keep exact original gap from duct's right edge!) ---
-    rail_gap = float(rng.choice([16.0, 18.0, 20.0]))
-    r1_x0 = dv_x0 + dv_w + rail_gap
-    r1_x1 = px1 - 24.0
-    r1_y0, r1_y1 = 414.0, 449.0  # standard 35 mm DIN rail!
-    ln(r1_x0, r1_y0, r1_x1, r1_y0, sid="r1_b")
-    ln(r1_x0, r1_y1, r1_x1, r1_y1, sid="r1_t")
-    ln(r1_x0, r1_y0, r1_x0, r1_y1, sid="r1_l")
-    ln(r1_x1, r1_y0, r1_x1, r1_y1)
-    # 5 modular breakers/relays on the right half of Upper DIN rail (clear of left end trimming -> untouched!)
-    mod_x = r1_x1 - 235.0
-    for mw in (36.0, 36.0, 44.0, 44.0, 52.0):
-        box(mod_x, r1_y0 - 24.0, mod_x + mw, r1_y1 + 24.0)
-        for tx in (mod_x + 9.0, mod_x + mw - 9.0):
-            circ(tx, r1_y1 + 14.0, 3.0)
-            circ(tx, r1_y0 - 14.0, 3.0)
-        mod_x += mw + 4.0
-
-    # --- Row of 3 pilot indicator lamps below the fan (CROWDED by larger fan!) ---
-    old_fan_bot = old_fy - old_pitch / 2 - old_screw_r
-    new_fan_bot = new_fy - new_pitch / 2 - new_screw_r
-    lp_h = 34.0
-    lp_y1 = old_fan_bot - lamp_gap - float(rng.choice([4.0, 6.0]))  # valid before, crowded by new fan!
-    lp_y0 = lp_y1 - lp_h
-    lp_x0, lp_x1 = px0 + 20.0, px0 + 136.0
-    box(lp_x0, lp_y0, lp_x1, lp_y1, sid="lp_bar")
-    for k in range(3):
-        circ(lp_x0 + 22.0 + k * 36.0, (lp_y0 + lp_y1) / 2, 8.0, sid=f"lp_{k}")
-    dy_lamp = (new_fan_bot - lamp_gap) - lp_y1  # negative (moves down)
-
-    # --- Rich untouched lower panel details (~120 shapes: slotted horizontal ducts, lower DIN rail + modules) ---
-    for dy0 in (242.0, 66.0):
-        box(px0 + 18.0, dy0, px1 - 18.0, dy0 + 26.0)
-        for fx in range(int(px0 + 30), int(px1 - 26), 16):
-            ln(float(fx), dy0, float(fx), dy0 + 8.0)
-            ln(float(fx), dy0 + 18.0, float(fx), dy0 + 26.0)
-    # Lower DIN rail + 6 terminal/PSU modules
-    r2_y0, r2_y1 = 150.0, 185.0
-    box(px0 + 24.0, r2_y0, px1 - 24.0, r2_y1)
-    mx = px0 + 44.0
-    for mw in (68.0, 56.0, 48.0, 48.0, 54.0, 66.0):
-        box(mx, r2_y0 - 26.0, mx + mw, r2_y1 + 26.0)
-        for tx in (mx + 10.0, mx + mw / 2, mx + mw - 10.0):
-            circ(tx, r2_y1 + 15.0, 3.0)
-            circ(tx, r2_y0 - 15.0, 3.0)
-        mx += mw + 12.0
-
-    # --- Reference Box on the right: NEW FAN F2 ---
-    rf_x0, rf_y0, rf_x1, rf_y1 = 594.0, 260.0, 778.0, 564.0
-    box(rf_x0, rf_y0, rf_x1, rf_y1)
-    box(rf_x0 + 4.0, rf_y0 + 4.0, rf_x1 - 4.0, rf_y1 - 4.0)
-    rf_cx, rf_cy = (rf_x0 + rf_x1) / 2, (rf_y0 + rf_y1) / 2 - 12.0
-    circ(rf_cx, rf_cy, new_bore_r, sid="nf_bore")
-    for k, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
-        circ(rf_cx + sx * new_pitch / 2, rf_cy + sy * new_pitch / 2, new_screw_r, sid=f"nf_{k}")
-
-    # Title block in bottom-right corner
-    tb_x0, tb_y0, tb_x1, tb_y1 = 594.0, 24.0, 778.0, 224.0
-    box(tb_x0, tb_y0, tb_x1, tb_y1)
-    for ty in (64.0, 104.0, 144.0, 184.0):
-        ln(tb_x0, ty, tb_x1, ty)
-    ln(tb_x0 + 84.0, tb_y0, tb_x0 + 84.0, 144.0)
-
-    start += [
-        {"cmd": "text", "at": [44, 574], "height": 12, "text": "CONTROL PANEL CP-04"},
-        {"cmd": "text", "at": [616, 538], "height": 11, "text": "NEW FAN F2 (REF)"},
-        {"cmd": "text", "at": [612, 198], "height": 9, "text": "REV C - BACKPLANE"},
-        {"cmd": "text", "at": [612, 158], "height": 8, "text": "UNITS: MM"},
-        {"cmd": "text", "at": [420, 492], "height": 9, "text": "RAIL R1"},
-        {"cmd": "text", "at": [420, 218], "height": 9, "text": "RAIL R2"},
-    ]
-
-    zoom_ul = around(px0 - 12.0, min(lp_y0 + dy_lamp, dv_y0) - 55.0, r1_x0 + dx_duct + 55.0, py1 + 14.0)
-    zoom_ref = around(rf_x0 - 6.0, rf_y0 - 6.0, rf_x1 + 6.0, rf_y1 + 6.0)
-    steps: list[Step] = [
-        {"cmd": "view", "p1": zoom_ul[0], "p2": zoom_ul[1]},
-        {"cmd": "erase", "handles": ["@of_bore", "@of_0", "@of_1", "@of_2", "@of_3"]},
-        {"cmd": "move", "handles": ["@r1_l"], "delta": [dx_duct, 0.0]},
-        {"cmd": "trim", "handle": "@r1_t", "pick": [r1_x0 + dx_duct / 2, r1_y1]},
-        {"cmd": "trim", "handle": "@r1_b", "pick": [r1_x0 + dx_duct / 2, r1_y0]},
-        {"cmd": "move", "handles": ["@dv_box", "@dv_h0", "@dv_h1"], "delta": [dx_duct, 0.0]},
-        {"cmd": "move", "handles": ["@lp_bar", "@lp_0", "@lp_1", "@lp_2"], "delta": [0.0, dy_lamp]},
-        {"cmd": "view", "p1": zoom_ref[0], "p2": zoom_ref[1]},
-        {
-            "cmd": "copy",
-            "handles": ["@nf_bore", "@nf_0", "@nf_1", "@nf_2", "@nf_3"],
-            "delta": [new_fx - rf_cx, new_fy - rf_cy],
-        },
-    ]
-    # Second independent route: draw new fan circles and shortened rail directly instead of copy/trim.
-    other_way: list[Step] = [
-        {"cmd": "erase", "handles": ["@of_bore", "@of_0", "@of_1", "@of_2", "@of_3", "@r1_t", "@r1_b", "@r1_l"]},
-        {"cmd": "circle", "center": [new_fx, new_fy], "radius": new_bore_r},
-        *(
-            {"cmd": "circle", "center": [new_fx + sx * new_pitch / 2, new_fy + sy * new_pitch / 2], "radius": new_screw_r}
-            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
-        ),
-        {"cmd": "move", "handles": ["@dv_box", "@dv_h0", "@dv_h1"], "delta": [dx_duct, 0.0]},
-        {"cmd": "line", "points": [[r1_x0 + dx_duct, r1_y0], [r1_x1, r1_y0]]},
-        {"cmd": "line", "points": [[r1_x0 + dx_duct, r1_y1], [r1_x1, r1_y1]]},
-        {"cmd": "line", "points": [[r1_x0 + dx_duct, r1_y0], [r1_x0 + dx_duct, r1_y1]]},
-        {"cmd": "move", "handles": ["@lp_bar", "@lp_0", "@lp_1", "@lp_2"], "delta": [0.0, dy_lamp]},
-    ]
-    return Task(
-        id=f"panel_rev-{i}",
-        template="panel_rev",
-        kind="long",
-        prompt="Upgrade the cooling fan cutout in the upper-left corner of CONTROL PANEL CP-04 (its central circular "
-        "bore and four corner mounting holes) to the larger fan cutout shown in NEW FAN F2 (REF) on the right, "
-        "leaving the reference box intact. Position the new fan cutout so its top two mounting hole centres keep "
-        "the exact same distance from the top edge of the inner sub-panel, and its left two mounting hole centres "
-        "keep the exact same distance from the left edge of the inner sub-panel, as the old fan's mounting holes "
-        "had. Then fix every clearance affected on the panel: (1) shift the vertical wire duct to the right of the "
-        "fan (with its two mounting holes) straight right by the minimum distance needed so its left edge is at "
-        f"least {n(duct_gap)} mm clear of the new fan's bore and mounting holes; (2) shorten the left end of RAIL R1 "
-        "(to the right of that duct) so it keeps the exact same gap from the vertical duct's right edge as before, "
-        "leaving the rail's right end and all mounted modules untouched; (3) shift the horizontal row of three pilot "
-        "lamps below the fan (its plate and all three circles together) straight down by the minimum distance needed "
-        f"so its top edge is at least {n(lamp_gap)} mm clear of the new fan's bore and mounting holes. Leave "
-        "everything else untouched.",
-        view=around(0.0, 0.0, sh_w, sh_h),
-        start=start,
-        steps=steps,
-        other_ways=[other_way],
-        needs_view=True,
-    )
+_LayoutOpt = tuple[int, int, int, int, tuple[tuple[int, int], ...], int, int, int]
 
 
-def _solve_backplane_csp(
+def _solve_layout_csp(
     gw: int,
     gh: int,
     fixed_blocked: set[tuple[int, int]],
-    gland: tuple[int, int],
-    bus: tuple[int, int],
-    comps: list[tuple[str, int, int]],
-    max_nodes: int = 15000,
-) -> tuple[list[dict[str, tuple[int, int, int, int]]], int, int]:
-    """Exact bitmask CSP solver proving uniqueness of the control-panel backplane layout."""
+    origin: tuple[int, int],
+    items: list[tuple[str, list[tuple[int, int, tuple[tuple[int, int], ...], int]]]],
+    u_ok: Callable[[str, tuple[tuple[int, int], ...]], bool],
+    pair_rules: list[tuple[str, str, Callable[[_LayoutOpt, _LayoutOpt], bool]]],
+    max_nodes: int = 45000,
+) -> tuple[list[dict[str, _LayoutOpt]], int, int]:
+    """Exact MRV + cell-first bitmask solver proving uniqueness of a multi-rule polyomino layout with floating aisle."""
+    n_cells = gw * gh
 
     def bit(x: int, y: int) -> int:
         return 1 << (y * gw + x)
@@ -1325,210 +733,291 @@ def _solve_backplane_csp(
     fixed_mask = 0
     for fx, fy in fixed_blocked:
         fixed_mask |= bit(fx, fy)
-
-    nbr = [0] * (gw * gh)
+    nbr = [0] * n_cells
     for y in range(gh):
         for x in range(gw):
             m = 0
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            for dx, dy in nesting.SIDES:
                 nx, ny = x + dx, y + dy
                 if 0 <= nx < gw and 0 <= ny < gh:
                     m |= bit(nx, ny)
             nbr[y * gw + x] = m
 
-    def u_ok(name: str, x0: int, y0: int, w: int, h: int, cells: tuple[tuple[int, int], ...]) -> bool:
-        if name == "C1":
-            return y0 >= 3 and any(abs(x - bus[0]) + abs(y - bus[1]) <= 1 for x, y in cells)
-        if name == "C2":
-            return y0 + h == gh
-        if name == "C3":
-            return y0 + h <= 4
-        if name == "C4":
-            return y0 == 0
-        if name == "C8":
-            return x0 + w == gw
-        if name == "C9":
-            return x0 == 0
-        return True
-
-    Opt = tuple[int, int, int, int, tuple[tuple[int, int], ...], int, int]
-    cands: list[tuple[str, list[Opt]]] = []
-    for name, w, h in comps:
-        opts: list[Opt] = []
-        for x0 in range(gw - w + 1):
-            for y0 in range(gh - h + 1):
-                cells = tuple((x0 + dx, y0 + dy) for dx in range(w) for dy in range(h))
-                mask = 0
-                adj = 0
-                for cx, cy in cells:
-                    mask |= bit(cx, cy)
-                    adj |= nbr[cy * gw + cx]
-                if mask & fixed_mask:
-                    continue
-                if u_ok(name, x0, y0, w, h, cells):
-                    opts.append((x0, y0, w, h, cells, mask, adj & ~mask))
+    total_piece_cells = sum(len(shapes[0][2]) for _, shapes in items)
+    k_empty = n_cells - len(fixed_blocked) - total_piece_cells
+    if k_empty < 0:
+        return [], 0, 0
+    n_items = len(items)
+    name_to_id = {name: idx for idx, (name, _) in enumerate(items)}
+    cands: list[list[_LayoutOpt]] = []
+    by_cell: list[list[list[int]]] = [[[] for _ in range(n_items)] for _ in range(n_cells)]
+    for pi, (name, shapes) in enumerate(items):
+        opts: list[_LayoutOpt] = []
+        for w, h, rel, rdeg in shapes:
+            for x0 in range(gw - w + 1):
+                for y0 in range(gh - h + 1):
+                    cells = tuple((x0 + dx, y0 + dy) for dx, dy in rel)
+                    mask = 0
+                    adj = 0
+                    for cx, cy in cells:
+                        mask |= bit(cx, cy)
+                        adj |= nbr[cy * gw + cx]
+                    if mask & fixed_mask:
+                        continue
+                    if u_ok(name, cells):
+                        idx = len(opts)
+                        opts.append((x0, y0, w, h, cells, mask, adj & ~mask, rdeg))
+                        for cx, cy in cells:
+                            by_cell[cy * gw + cx][pi].append(idx)
         if not opts:
             return [], 0, 0
-        cands.append((name, opts))
+        cands.append(opts)
+    min_c = min(len(o) for o in cands)
 
-    min_c = min(len(o) for _, o in cands)
-    order = sorted(range(len(comps)), key=lambda idx: len(cands[idx][1]))
-    inv_name = {comps[idx][0]: pos for pos, idx in enumerate(order)}
-
-    def no_touch(a: Opt, b: Opt) -> bool:
-        return all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
-
-    def no_ortho(a: Opt, b: Opt) -> bool:
-        return all(abs(x1 - x2) + abs(y1 - y2) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
-
-    def ortho_touch(a: Opt, b: Opt) -> bool:
-        return any(abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in a[4] for x2, y2 in b[4])
-
-    pair_rules: list[tuple[str, str, Callable[[Opt, Opt], bool]]] = [
-        ("C3", "C1", no_touch),
-        ("C3", "C2", no_touch),
-        ("C6", "C3", ortho_touch),
-        ("C6", "C1", no_touch),
-        ("C7", "C1", ortho_touch),
-        ("C1", "C2", no_ortho),
-        ("C5", "C2", ortho_touch),
-        ("C5", "C3", no_touch),
-    ]
-    pair_ok: dict[tuple[int, int], list[list[list[bool]]]] = {}
+    pair_mats: dict[tuple[int, int], list[list[list[bool]]]] = {}
     for a, b, fn in pair_rules:
-        pa, pb = inv_name[a], inv_name[b]
-        oa, ob = cands[order[pa]][1], cands[order[pb]][1]
-        if pa < pb:
-            pair_ok.setdefault((pb, pa), []).append([[fn(xa, xb) for xa in oa] for xb in ob])
-        else:
-            pair_ok.setdefault((pa, pb), []).append([[fn(xa, xb) for xb in ob] for xa in oa])
+        pa, pb = name_to_id[a], name_to_id[b]
+        oa, ob = cands[pa], cands[pb]
+        mat_ab = [[fn(xa, xb) for xb in ob] for xa in oa]
+        mat_ba = [[mat_ab[r][c] for r in range(len(oa))] for c in range(len(ob))]
+        pair_mats.setdefault((pa, pb), []).append(mat_ab)
+        pair_mats.setdefault((pb, pa), []).append(mat_ba)
+    compat: list[list[tuple[int, list[list[bool]]]]] = [[] for _ in range(n_items)]
+    for (pa, pb), mats in pair_mats.items():
+        nr, nc = len(mats[0]), len(mats[0][0])
+        merged = [[all(m[r][c] for m in mats) for c in range(nc)] for r in range(nr)]
+        compat[pa].append((pb, merged))
 
-    compat: list[list[tuple[int, list[list[bool]]]]] = [[] for _ in range(len(comps))]
-    for (cur_s, prev_s), mats in pair_ok.items():
-        n_cur, n_prev = len(mats[0]), len(mats[0][0])
-        merged_m = [[all(m[r][c] for m in mats) for c in range(n_prev)] for r in range(n_cur)]
-        compat[cur_s].append((prev_s, merged_m))
-
-    ordered_opts = [cands[idx][1] for idx in order]
-    n_items = len(comps)
-    orig_bit = bit(*gland)
-    all_mask = (1 << (gw * gh)) - 1
-    solutions: list[dict[str, tuple[int, int, int, int]]] = []
-    chosen = [0] * n_items
+    orig_bit = bit(*origin)
+    all_mask = (1 << n_cells) - 1
+    sols: list[dict[str, _LayoutOpt]] = []
+    chosen = [-1] * n_items
     nodes = 0
     aborted = False
 
-    def bt(step: int, occ: int) -> None:
+    def bt(occ: int, empty_mask: int, rem_pieces_mask: int, rem_empty: int) -> None:
         nonlocal nodes, aborted
-        if len(solutions) >= 2 or aborted:
+        if len(sols) >= 2 or aborted:
             return
         nodes += 1
         if nodes > max_nodes:
             aborted = True
             return
-        if step == n_items:
+        if rem_pieces_mask == 0:
             free = (all_mask ^ occ) | orig_bit
             vis = orig_bit
-            frontier = orig_bit
-            while frontier:
+            fr = orig_bit
+            while fr:
                 nxt = 0
-                f = frontier
+                f = fr
                 while f:
                     lsb = f & -f
                     nxt |= nbr[lsb.bit_length() - 1]
                     f ^= lsb
                 nxt = (nxt & free) & ~vis
                 vis |= nxt
-                frontier = nxt
-            for k in range(n_items):
-                if not (ordered_opts[k][chosen[k]][6] & vis):
+                fr = nxt
+            for pi in range(n_items):
+                if not (cands[pi][chosen[pi]][6] & vis):
                     return
-            solutions.append({comps[order[k]][0]: ordered_opts[k][chosen[k]][:4] for k in range(n_items)})
+            sols.append({items[pi][0]: cands[pi][chosen[pi]] for pi in range(n_items)})
             return
-        opts = ordered_opts[step]
-        rules_here = compat[step]
-        for idx, opt in enumerate(opts):
-            if opt[5] & occ:
+
+        decided = occ | empty_mask
+        best_piece = -1
+        best_p_opts: list[int] = []
+        best_p_cnt = 10**9
+        for pi in range(n_items):
+            if not (rem_pieces_mask & (1 << pi)):
                 continue
-            ok = True
-            for prev_s, mat in rules_here:
-                if not mat[idx][chosen[prev_s]]:
-                    ok = False
+            valid: list[int] = []
+            rules_pi = compat[pi]
+            for idx, opt in enumerate(cands[pi]):
+                if opt[5] & decided:
+                    continue
+                ok = True
+                for other_pi, mat in rules_pi:
+                    if chosen[other_pi] != -1 and not mat[idx][chosen[other_pi]]:
+                        ok = False
+                        break
+                if ok:
+                    valid.append(idx)
+            cnt = len(valid)
+            if cnt == 0:
+                return
+            if cnt < best_p_cnt:
+                best_p_cnt = cnt
+                best_piece = pi
+                best_p_opts = valid
+                if cnt == 1:
                     break
-            if not ok:
-                continue
-            chosen[step] = idx
-            bt(step + 1, occ | opt[5])
 
-    bt(0, fixed_mask)
-    return ([] if aborted else solutions), nodes, min_c
+        if best_p_cnt > 1:
+            best_cell = -1
+            best_c_opts: list[tuple[int, int]] = []
+            best_c_cnt = best_p_cnt
+            u = all_mask ^ decided
+            empty_extra = 1 if rem_empty > 0 else 0
+            while u:
+                lsb = u & -u
+                ci = lsb.bit_length() - 1
+                u ^= lsb
+                c_opts: list[tuple[int, int]] = []
+                for pi in range(n_items):
+                    if not (rem_pieces_mask & (1 << pi)):
+                        continue
+                    rules_pi = compat[pi]
+                    for idx in by_cell[ci][pi]:
+                        opt = cands[pi][idx]
+                        if opt[5] & decided:
+                            continue
+                        ok = True
+                        for other_pi, mat in rules_pi:
+                            if chosen[other_pi] != -1 and not mat[idx][chosen[other_pi]]:
+                                ok = False
+                                break
+                        if ok:
+                            c_opts.append((pi, idx))
+                        if len(c_opts) + empty_extra >= best_c_cnt:
+                            break
+                    if len(c_opts) + empty_extra >= best_c_cnt:
+                        break
+                tot = len(c_opts) + empty_extra
+                if tot == 0:
+                    return
+                if tot < best_c_cnt:
+                    best_c_cnt = tot
+                    best_cell = ci
+                    best_c_opts = c_opts
+                    if tot == 1:
+                        break
+            if best_cell != -1:
+                for pi, idx in best_c_opts:
+                    chosen[pi] = idx
+                    bt(occ | cands[pi][idx][5], empty_mask, rem_pieces_mask ^ (1 << pi), rem_empty)
+                    chosen[pi] = -1
+                if rem_empty > 0:
+                    bt(occ, empty_mask | (1 << best_cell), rem_pieces_mask, rem_empty - 1)
+                return
+
+        for idx in best_p_opts:
+            chosen[best_piece] = idx
+            bt(occ | cands[best_piece][idx][5], empty_mask, rem_pieces_mask ^ (1 << best_piece), rem_empty)
+            chosen[best_piece] = -1
+
+    bt(fixed_mask, 0, (1 << n_items) - 1, k_empty)
+    return ([] if aborted else sols), nodes, min_c
 
 
-def _chassis_poly(x0: float, y0: float, w: float, h: float, tag: str) -> list[list[float]]:
-    """Distinct single-entity notched/chamfered rectangle so same-size modules are visually & geometrically unique."""
-    x1, y1 = x0 + w, y0 + h
-    c = 10.0
-    if tag == "C1":  # top-right chamfer
-        return [[x0, y0], [x1, y0], [x1, y1 - c], [x1 - c, y1], [x0, y1]]
-    if tag == "C2":  # top-left & top-right chamfers
-        return [[x0, y0], [x1, y0], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c]]
-    if tag == "C3":  # bottom-left chamfer
-        return [[x0 + c, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0 + c]]
-    if tag == "C4":  # bottom-right chamfer
-        return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1], [x0, y1]]
-    if tag == "C5":  # top-left chamfer
-        return [[x0, y0], [x1, y0], [x1, y1], [x0 + c, y1], [x0, y1 - c]]
-    if tag == "C6":  # bottom-left & top-right chamfers
-        return [[x0 + c, y0], [x1, y0], [x1, y1 - c], [x1 - c, y1], [x0, y1], [x0, y0 + c]]
-    if tag == "C7":  # top-left & bottom-right chamfers
-        return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1], [x0 + c, y1], [x0, y1 - c]]
-    if tag == "C8":  # right-top & right-bottom chamfers
-        return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0, y1]]
-    # C9: left-top & left-bottom chamfers
-    return [[x0 + c, y0], [x1, y0], [x1, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]
+def _no_touch_opt(a: _LayoutOpt, b: _LayoutOpt) -> bool:
+    return all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
+
+
+def _ortho_opt(a: _LayoutOpt, b: _LayoutOpt) -> bool:
+    return any(abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in a[4] for x2, y2 in b[4])
+
+
+def _not_above_opt(hot: _LayoutOpt, sens: _LayoutOpt) -> bool:
+    return all(not (sx == hx and sy > hy) for hx, hy in hot[4] for sx, sy in sens[4])
+
+
+def _not_right_of_opt(src: _LayoutOpt, dst: _LayoutOpt) -> bool:
+    return all(not (dy == sy and dx > sx) for sx, sy in src[4] for dx, dy in dst[4])
 
 
 def backplane(rng: Random, i: int) -> Task:
-    """Multi-rule 6x6 control-panel backplane layout: 9 upright modules with exact solver-proven unique placement."""
-    gw, gh = 6, 6
+    """Multi-rule 7x6 control-panel backplane layout: 7 irregular polyominoes with thermal, EMI & wiring-channel rules."""
+    gw, gh = 7, 6
     cell = 60.0
     inset = 6.0
-    comps: list[tuple[str, int, int]] = [
-        ("C1", 2, 2),  # VFD Drive
-        ("C2", 2, 2),  # Transformer
-        ("C3", 3, 1),  # PLC Rack
-        ("C4", 3, 1),  # Terminal Strip
-        ("C5", 1, 2),  # Line Choke
-        ("C6", 2, 1),  # Power Supply
-        ("C7", 2, 1),  # Contactor Bank
-        ("C8", 1, 2),  # Relay Bank
-        ("C9", 1, 2),  # Input Filter
-    ]
-    labels = {
+    sizes = [5, 5, 5, 5, 4, 4, 4]
+    names = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"]
+    roles = {
         "C1": "C1 VFD",
         "C2": "C2 XFMR",
         "C3": "C3 PLC",
-        "C4": "C4 TERM",
-        "C5": "C5 CHOK",
-        "C6": "C6 PSU",
-        "C7": "C7 CONT",
-        "C8": "C8 RLY",
-        "C9": "C9 FILT",
+        "C4": "C4 BRKR",
+        "C5": "C5 PSU",
+        "C6": "C6 CONT",
+        "C7": "C7 RLY",
     }
     while True:
-        gland = (rng.choice([1, 2, 3, 4]), 0)
-        stud1 = (rng.randint(1, 4), rng.randint(1, 4))
-        stud2 = (rng.randint(1, 4), rng.randint(1, 4))
-        bus = (rng.randint(1, 4), rng.choice([4, 5]))
-        if len({gland, stud1, stud2, bus}) < 4:
+        gland = (rng.choice(range(1, gw - 1)), 0)
+        stud1 = (rng.randint(1, gw - 2), rng.randint(1, gh - 2))
+        stud2 = (rng.randint(1, gw - 2), rng.randint(1, gh - 2))
+        bus = (rng.randint(1, gw - 2), rng.choice([gh - 2, gh - 1]))
+        fixed = {gland, stud1, stud2}
+        if len(fixed | {bus}) < 4 or abs(stud1[0] - stud2[0]) + abs(stud1[1] - stud2[1]) < 2:
             continue
-        sols, nodes, min_c = _solve_backplane_csp(gw, gh, {gland, stud1, stud2}, gland, bus, comps)
-        if len(sols) == 1 and min_c >= 2 and nodes >= 300:
-            sol = sols[0]
+        aisle = _make_varied_aisle(rng, gw, gh, fixed, gland, 7)
+        if not aisle:
+            continue
+        occ = frozenset((x, y) for x in range(gw) for y in range(gh)) - fixed - aisle
+        parts = nesting.split(rng, occ, sizes)
+        if not parts:
+            continue
+        walkable = aisle | {gland}
+        if not all(any((x + dx, y + dy) in walkable for x, y in p for dx, dy in nesting.SIDES) for p in parts):
+            continue
+        shapes = [nesting.home(list(p)) for p in parts]
+        if len({nesting.kind(s) for s in shapes}) != len(shapes):
+            continue
+        if any((len({x for x, _ in s}) == 1 or len({y for _, y in s}) == 1) and len(s) >= 4 for s in shapes):
+            continue
+        if any(len({nesting.turned(s, q) for q in range(4)}) < 2 for s in shapes):
+            continue
+        pmap = dict(zip(names, parts, strict=True))
+        bus_c = [m for m, p in pmap.items() if any(abs(x - bus[0]) + abs(y - bus[1]) <= 1 for x, y in p)]
+        top_c = [m for m, p in pmap.items() if any(y == gh - 1 for _, y in p)]
+        if not bus_c or not top_c:
+            continue
+        c_bus = rng.choice(bus_c)
+        top_rem = [m for m in top_c if m != c_bus]
+        if not top_rem:
+            continue
+        c_top = rng.choice(top_rem)
+        th_p = [
+            (ma, mb)
+            for ma in names
+            for mb in names
+            if ma != mb
+            and ({x for x, _ in pmap[ma]} & {x for x, _ in pmap[mb]})
+            and all(not (sx == hx and sy > hy) for hx, hy in pmap[ma] for sx, sy in pmap[mb])
+        ]
+        emi_p: list[tuple[str, str]] = []
+        adj_p: list[tuple[str, str]] = []
+        for a_i in range(len(names)):
+            for b_i in range(a_i + 1, len(names)):
+                ma, mb = names[a_i], names[b_i]
+                pa, pb = pmap[ma], pmap[mb]
+                if all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in pa for x2, y2 in pb):
+                    emi_p.append((ma, mb))
+                elif any(abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in pa for x2, y2 in pb):
+                    adj_p.append((ma, mb))
+        if len(th_p) < 2 or len(emi_p) < 2 or len(adj_p) < 2:
+            continue
+        chosen_th = rng.sample(th_p, 2)
+        chosen_emi = rng.sample(emi_p, 2)
+        chosen_adj = rng.sample(adj_p, 2)
+
+        def u_ok(name: str, cells: tuple[tuple[int, int], ...], cb: str = c_bus, ct: str = c_top, bpt: tuple[int, int] = bus) -> bool:
+            if name == cb:
+                return any(abs(x - bpt[0]) + abs(y - bpt[1]) <= 1 for x, y in cells)
+            if name == ct:
+                return any(y == gh - 1 for _, y in cells)
+            return True
+
+        rules: list[tuple[str, str, Callable[[_LayoutOpt, _LayoutOpt], bool]]] = [
+            *((a, b, _not_above_opt) for a, b in chosen_th),
+            *((a, b, _no_touch_opt) for a, b in chosen_emi),
+            *((a, b, _ortho_opt) for a, b in chosen_adj),
+        ]
+        items = [(names[k], _poly_rotations(list(shapes[k]))) for k in range(len(parts))]
+        sols, nodes, min_c = _solve_layout_csp(gw, gh, fixed, gland, items, u_ok, rules, max_nodes=45000)
+        if len(sols) == 1 and min_c >= 10 and nodes >= 2000:
             break
 
     start: list[Step] = []
-    # Outer enclosure border, hinges, latch, and 6x6 backplane mounting grid
     bp_w, bp_h = gw * cell, gh * cell
     start += [
         {"cmd": "rectang", "p1": [-18.0, -18.0], "p2": [bp_w + 18.0, bp_h + 18.0]},
@@ -1545,9 +1034,8 @@ def backplane(rng: Random, i: int) -> Task:
         start.append({"cmd": "text", "at": [k * cell + 25.0, -34.0], "height": 11.0, "text": str(k)})
     for k in range(gh):
         start.append({"cmd": "text", "at": [-44.0, k * cell + 24.0], "height": 11.0, "text": str(k)})
-    start.append({"cmd": "text", "at": [64.0, bp_h + 28.0], "height": 13.0, "text": "BACKPLANE (60 MM BAYS)"})
+    start.append({"cmd": "text", "at": [68.0, bp_h + 28.0], "height": 13.0, "text": "BACKPLANE (60 MM BAYS)"})
 
-    # Fixed features: ENTRY, 2 STUDs, BUS
     gx, gy = gland[0] * cell, gland[1] * cell
     start += [
         {"cmd": "rectang", "p1": [gx + 8.0, gy + 8.0], "p2": [gx + cell - 8.0, gy + cell - 8.0]},
@@ -1569,344 +1057,198 @@ def backplane(rng: Random, i: int) -> Task:
         {"cmd": "text", "at": [bx + 17.0, by + 26.0], "height": 8.5, "text": "BUS"},
     ]
 
-    # Staging tray on the right with all 9 upright modules cleanly spaced and labelled above each module
-    # Slot lower-left corners (clean coordinates so every component is well separated)
-    slots: dict[str, tuple[float, float]] = {
-        "C1": (426.0, 246.0),
-        "C2": (586.0, 246.0),
-        "C5": (746.0, 246.0),
-        "C3": (426.0, 156.0),
-        "C6": (646.0, 156.0),
-        "C8": (806.0, 116.0),
-        "C4": (426.0, 46.0),
-        "C7": (646.0, 46.0),
-        "C9": (806.0, -24.0),
-    }
-    start.append({"cmd": "text", "at": [430.0, bp_h + 28.0], "height": 13.0, "text": "STAGING TRAY (KEEP UPRIGHT)"})
+    # Spacious 3x3 staging tray (pitch 280 mm >= 4.6*cell so any 4- or 5-bay polyomino rotates in place with zero overlap)
+    tray_x0 = bp_w + 90.0
+    pitch_x, pitch_y = 285.0, 290.0
+    slot_coords = [
+        (tray_x0 + (idx % 3) * pitch_x, bp_h - 230.0 - (idx // 3) * pitch_y) for idx in range(len(names))
+    ]
+    start.append({"cmd": "text", "at": [tray_x0, bp_h + 70.0], "height": 13.0, "text": "STAGING TRAY (ROTATE 90 DEG, NO FLIP)"})
+
+    lies_right = set(rng.sample(names, 3))  # 3 aligned + 4 rotated = 55 oracle actions (<= 60 of max_steps=100)
     steps: list[Step] = []
     other_way: list[Step] = []
     erase_ids: list[str] = []
-    for name, w, h in comps:
-        sx, sy = slots[name]
-        pw, ph = w * cell - 2 * inset, h * cell - 2 * inset
-        start.append({"id": name, "cmd": "pline", "closed": True, "vertices": _chassis_poly(sx, sy, pw, ph, name)})
-        start.append({"cmd": "text", "at": [sx, sy + ph + 7.0], "height": 9.5, "text": labels[name]})
-        tx, ty, _, _ = sol[name]
-        dx = tx * cell + inset - sx
-        dy = ty * cell + inset - sy
+    all_pts: list[tuple[float, float]] = [(-50.0, -45.0), (bp_w + 35.0, bp_h + 95.0)]
+
+    for idx, name in enumerate(names):
+        sx, sy = slot_coords[idx]
+        target_cells = pmap[name]
+        target_home = nesting.home(list(target_cells))
+        tx = min(x for x, _ in target_cells)
+        ty = min(y for _, y in target_cells)
+        if name in lies_right:
+            quarters = 0
+        else:
+            quarters = rng.choice([q for q in (1, 2, 3) if nesting.turned(target_home, q) != target_home])
+        lying = nesting.turned(target_home, quarters)
+        back_deg = ((4 - quarters) % 4) * 90.0
+        poly = _inset_poly(lying, cell, inset)
+        w0 = max(x for x, _ in lying) + 1
+        h0 = max(y for _, y in lying) + 1
+        piv_loc = (w0 * cell / 2, h0 * cell / 2)
+        piv_w = (sx + piv_loc[0], sy + piv_loc[1])
+        w_poly = [(sx + x, sy + y) for x, y in poly]
+        all_pts += w_poly
+        start.append({"id": name, "cmd": "pline", "closed": True, "vertices": [[*p] for p in w_poly]})
+        start.append({"cmd": "text", "at": [sx + 4.0, sy + h0 * cell + 8.0], "height": 10.0, "text": roles[name]})
+
+        rot_corners = []
+        for cx, cy in lying:
+            for ox_c in (cx * cell, (cx + 1) * cell):
+                for oy_c in (cy * cell, (cy + 1) * cell):
+                    q = _rot((ox_c - piv_loc[0], oy_c - piv_loc[1]), back_deg)
+                    rot_corners.append((piv_w[0] + q[0], piv_w[1] + q[1]))
+        dx = tx * cell - min(p[0] for p in rot_corners)
+        dy = ty * cell - min(p[1] for p in rot_corners)
+        if back_deg != 0.0:
+            rot_poly_w = [
+                (
+                    piv_w[0] + _rot((x - piv_loc[0], y - piv_loc[1]), back_deg)[0],
+                    piv_w[1] + _rot((x - piv_loc[0], y - piv_loc[1]), back_deg)[1],
+                )
+                for x, y in poly
+            ]
+            all_pts += rot_poly_w
+            steps.append({"cmd": "rotate", "handles": [f"@{name}"], "base": [*piv_w], "angle": back_deg})
         steps.append({"cmd": "move", "handles": [f"@{name}"], "delta": [dx, dy]})
-        other_way.append({"cmd": "copy", "handles": [f"@{name}"], "delta": [dx, dy]})
+
+        goal_poly = [[*p] for p in _inset_poly(target_cells, cell, inset)]
+        other_way.append({"cmd": "pline", "closed": True, "vertices": goal_poly})
         erase_ids.append(f"@{name}")
     other_way.append({"cmd": "erase", "handles": erase_ids})
 
+    xs, ys = [p[0] for p in all_pts], [p[1] for p in all_pts]
+    rules_text = (
+        "(1) No assembly may overlap another assembly, ENTRY, or either STUD (assemblies may occupy or touch BUS). "
+        f"(2) {c_bus} must either occupy BUS or share a bay edge with BUS. "
+        f"(3) {c_top} must touch the top edge (at least one bay in row {gh - 1}). "
+        f"(4) Thermal convection: no bay of {chosen_th[0][1]} may sit directly above any bay of {chosen_th[0][0]}, "
+        f"and no bay of {chosen_th[1][1]} may sit directly above any bay of {chosen_th[1][0]} (same column with a higher row number). "
+        f"(5) EMI clearance: {chosen_emi[0][0]} and {chosen_emi[0][1]} must not touch (not even at a corner), "
+        f"and {chosen_emi[1][0]} and {chosen_emi[1][1]} must not touch (not even at a corner). "
+        f"(6) Wiring adjacency: {chosen_adj[0][0]} must share a bay edge with {chosen_adj[0][1]}, "
+        f"and {chosen_adj[1][0]} must share a bay edge with {chosen_adj[1][1]}. "
+        "(7) Wiring channel: starting from ENTRY and stepping horizontally or vertically through empty bays "
+        "(not occupied by any assembly or STUD), the reachable channel (ENTRY together with all empty bays "
+        "connected to it) must touch every assembly C1 through C7 along at least one bay edge."
+    )
     return Task(
         id=f"backplane-{i}",
         template="backplane",
         kind="long",
-        prompt="Move all nine upright electrical modules (C1 through C9) from the staging tray on the right onto "
-        "the 6x6 backplane grid on the left (each bay is 60x60 mm, columns 0 to 5 left-to-right and rows 0 to 5 "
-        "bottom-to-top). Keep every module upright (do not rotate any module) and centre it inside its grid bays "
-        "so it stays inset 6 mm on all four sides from the bay lines (every module is already sized with that 6 mm "
-        "inset). Leave no copies in the staging tray, and leave the enclosure, grid, fixed features, and all labels "
-        "untouched. All of the following engineering rules must hold at once: "
-        "(1) No module may overlap another module, ENTRY, or either STUD (modules may sit on or next to BUS). "
-        "(2) C1 (2x2 VFD) must sit entirely in rows 3 to 5 and must either occupy the BUS bay or share a bay edge with BUS. "
-        "(3) C2 (2x2 XFMR) must touch the top edge (row 5) and must not share a bay edge with C1. "
-        "(4) C3 (3x1 PLC) must sit entirely in rows 0 to 3 and must not touch C1 or C2, not even at a corner. "
-        "(5) C4 (3x1 TERM) must sit along the bottom edge (row 0). "
-        "(6) C5 (1x2 CHOK) must share a bay edge with C2 and must not touch C3, not even at a corner. "
-        "(7) C6 (2x1 PSU) must share a bay edge with C3 and must not touch C1, not even at a corner. "
-        "(8) C7 (2x1 CONT) must share a bay edge with C1. "
-        "(9) C8 (1x2 RLY) must touch the right edge (column 5). "
-        "(10) C9 (1x2 FILT) must touch the left edge (column 0). "
-        "(11) Wiring channel: starting from ENTRY and stepping horizontally or vertically through empty bays "
-        "(bays not occupied by any module or STUD), there must be a connected path reaching at least one empty bay "
-        "that shares a bay edge with every module C1 through C9.",
-        view=around(-52.0, -45.0, 880.0, bp_h + 48.0),
+        prompt="Place all seven electrical assemblies (C1 through C7) from the staging tray on the right onto "
+        f"the {gw}x{gh} backplane grid on the left (each bay is 60x60 mm, columns 0 to {gw - 1} left-to-right and "
+        f"rows 0 to {gh - 1} bottom-to-top). Any assembly may be rotated in 90-degree steps in the plane, but must "
+        "NOT be mirror-flipped or resized. Align each assembly onto its grid bays so every outer edge stays inset "
+        "6 mm from the bay lines (every assembly is already drawn with that 6 mm inset). Leave no copies in the "
+        "staging tray, and leave the enclosure, grid, fixed features, and all labels untouched. There is exactly "
+        "one layout satisfying all of the following engineering rules at once: " + rules_text,
+        view=around(min(xs) - 18.0, min(ys) - 18.0, max(xs) + 20.0, max(ys) + 20.0),
         start=start,
         steps=steps,
         other_ways=[other_way],
+        max_steps=100,
+        mode="controls",
     )
 
 
-def _poly_rotations(
-    cells: list[tuple[int, int]],
-) -> list[tuple[int, int, tuple[tuple[int, int], ...], int]]:
-    """All distinct 90-degree CCW rotations of a polyomino (no flips), normalized to min_x=0, min_y=0."""
-    seen: set[tuple[tuple[int, int], ...]] = set()
-    out: list[tuple[int, int, tuple[tuple[int, int], ...], int]] = []
-    cur = list(cells)
-    for rot_deg in (0, 90, 180, 270):
-        mx, my = min(x for x, _ in cur), min(y for _, y in cur)
-        norm = tuple(sorted((x - mx, y - my) for x, y in cur))
-        if norm not in seen:
-            seen.add(norm)
-            out.append((max(x for x, _ in norm) + 1, max(y for _, y in norm) + 1, norm, rot_deg))
-        cur = [(-y, x) for x, y in cur]
-    return out
-
-
-def _solve_workshop_csp(
-    gw: int,
-    gh: int,
-    fixed_blocked: set[tuple[int, int]],
-    door: tuple[int, int],
-    power: tuple[int, int],
-    items: list[tuple[str, list[tuple[int, int, tuple[tuple[int, int], ...], int]]]],
-    max_nodes: int = 35000,
-) -> tuple[list[dict[str, tuple[int, int, int, int, tuple[tuple[int, int], ...], int]]], int, int]:
-    """Exact bitmask CSP solver proving uniqueness of the rotatable polyomino workshop layout."""
-
-    def bit(x: int, y: int) -> int:
-        return 1 << (y * gw + x)
-
-    fixed_mask = 0
-    for fx, fy in fixed_blocked:
-        fixed_mask |= bit(fx, fy)
-
-    nbr = [0] * (gw * gh)
-    for y in range(gh):
-        for x in range(gw):
-            m = 0
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                nx, ny = x + dx, y + dy
-                if 0 <= nx < gw and 0 <= ny < gh:
-                    m |= bit(nx, ny)
-            nbr[y * gw + x] = m
-
-    def u_ok(name: str, cells: tuple[tuple[int, int], ...]) -> bool:
-        if name == "M1":
-            return any(y == gh - 1 for _, y in cells)
-        if name == "M2":
-            return any(abs(x - power[0]) + abs(y - power[1]) <= 1 for x, y in cells)
-        if name == "M3":
-            return all(y <= 3 for _, y in cells)
-        if name == "M4":
-            return any(x == 0 for x, _ in cells)
-        if name == "M6":
-            return any(y == 0 for _, y in cells)
-        if name == "M8":
-            return any(x == gw - 1 for x, _ in cells)
-        return True
-
-    Opt = tuple[int, int, int, int, tuple[tuple[int, int], ...], int, int, int]
-    cands: list[tuple[str, list[Opt]]] = []
-    for name, shapes in items:
-        opts: list[Opt] = []
-        for w, h, rel, rdeg in shapes:
-            for x0 in range(gw - w + 1):
-                for y0 in range(gh - h + 1):
-                    cells = tuple((x0 + dx, y0 + dy) for dx, dy in rel)
-                    mask = 0
-                    adj = 0
-                    for cx, cy in cells:
-                        mask |= bit(cx, cy)
-                        adj |= nbr[cy * gw + cx]
-                    if mask & fixed_mask:
-                        continue
-                    if u_ok(name, cells):
-                        opts.append((x0, y0, w, h, cells, mask, adj & ~mask, rdeg))
-        if not opts:
-            return [], 0, 0
-        cands.append((name, opts))
-
-    min_c = min(len(o) for _, o in cands)
-    order = sorted(range(len(items)), key=lambda idx: len(cands[idx][1]))
-    inv_name = {items[idx][0]: pos for pos, idx in enumerate(order)}
-
-    def no_touch(a: Opt, b: Opt) -> bool:
-        return all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
-
-    def no_ortho(a: Opt, b: Opt) -> bool:
-        return all(abs(x1 - x2) + abs(y1 - y2) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
-
-    def ortho_touch(a: Opt, b: Opt) -> bool:
-        return any(abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in a[4] for x2, y2 in b[4])
-
-    pair_rules: list[tuple[str, str, Callable[[Opt, Opt], bool]]] = [
-        ("M3", "M1", no_touch),
-        ("M3", "M2", no_touch),
-        ("M3", "M7", no_touch),
-        ("M5", "M1", ortho_touch),
-        ("M7", "M4", ortho_touch),
-        ("M8", "M5", ortho_touch),
-        ("M4", "M2", no_ortho),
-    ]
-    pair_ok: dict[tuple[int, int], list[list[list[bool]]]] = {}
-    for a, b, fn in pair_rules:
-        pa, pb = inv_name[a], inv_name[b]
-        oa, ob = cands[order[pa]][1], cands[order[pb]][1]
-        if pa < pb:
-            pair_ok.setdefault((pb, pa), []).append([[fn(xa, xb) for xa in oa] for xb in ob])
-        else:
-            pair_ok.setdefault((pa, pb), []).append([[fn(xa, xb) for xb in ob] for xa in oa])
-
-    compat: list[list[tuple[int, list[list[bool]]]]] = [[] for _ in range(len(items))]
-    for (cur_s, prev_s), mats in pair_ok.items():
-        n_cur, n_prev = len(mats[0]), len(mats[0][0])
-        merged_m = [[all(m[r][c] for m in mats) for c in range(n_prev)] for r in range(n_cur)]
-        compat[cur_s].append((prev_s, merged_m))
-
-    ordered_opts = [cands[idx][1] for idx in order]
-    n_items = len(items)
-    orig_bit = bit(*door)
-    all_mask = (1 << (gw * gh)) - 1
-    sols: list[dict[str, tuple[int, int, int, int, tuple[tuple[int, int], ...], int]]] = []
-    chosen = [0] * n_items
-    nodes = 0
-    aborted = False
-
-    def bt(step: int, occ: int) -> None:
-        nonlocal nodes, aborted
-        if len(sols) >= 2 or aborted:
-            return
-        nodes += 1
-        if nodes > max_nodes:
-            aborted = True
-            return
-        if step == n_items:
-            free = (all_mask ^ occ) | orig_bit
-            vis = orig_bit
-            frontier = orig_bit
-            while frontier:
-                nxt = 0
-                f = frontier
-                while f:
-                    lsb = f & -f
-                    nxt |= nbr[lsb.bit_length() - 1]
-                    f ^= lsb
-                nxt = (nxt & free) & ~vis
-                vis |= nxt
-                frontier = nxt
-            for k in range(n_items):
-                if not (ordered_opts[k][chosen[k]][6] & vis):
-                    return
-            sols.append(
-                {
-                    items[order[k]][0]: (
-                        ordered_opts[k][chosen[k]][0],
-                        ordered_opts[k][chosen[k]][1],
-                        ordered_opts[k][chosen[k]][2],
-                        ordered_opts[k][chosen[k]][3],
-                        ordered_opts[k][chosen[k]][4],
-                        ordered_opts[k][chosen[k]][7],
-                    )
-                    for k in range(n_items)
-                }
-            )
-            return
-        opts = ordered_opts[step]
-        rules_here = compat[step]
-        for idx, opt in enumerate(opts):
-            if opt[5] & occ:
-                continue
-            ok = True
-            for prev_s, mat in rules_here:
-                if not mat[idx][chosen[prev_s]]:
-                    ok = False
-                    break
-            if not ok:
-                continue
-            chosen[step] = idx
-            bt(step + 1, occ | opt[5])
-
-    bt(0, fixed_mask)
-    return ([] if aborted else sols), nodes, min_c
-
-
-def _machine_poly(tag: str, cell: float, inset: float) -> list[tuple[float, float]]:
-    """Local outline polygon (mm) of each workshop machine, inset from 1000 mm grid bay boundaries."""
-    c, d = cell, inset
-    ch = 180.0
-    if tag == "M1":  # 2x2 Mill
-        return [(d, d), (2 * c - d, d), (2 * c - d, 2 * c - d), (d, 2 * c - d)]
-    if tag == "M2":  # 4-cell L Lathe: (0,0),(1,0),(2,0),(0,1)
-        return [(d, d), (3 * c - d, d), (3 * c - d, c - d), (c - d, c - d), (c - d, 2 * c - d), (d, 2 * c - d)]
-    if tag == "M3":  # 4-cell T CMM: (0,0),(1,0),(2,0),(1,1)
-        return [
-            (d, d),
-            (3 * c - d, d),
-            (3 * c - d, c - d),
-            (2 * c - d, c - d),
-            (2 * c - d, 2 * c - d),
-            (c + d, 2 * c - d),
-            (c + d, c - d),
-            (d, c - d),
-        ]
-    if tag == "M4":  # 3-cell L Welder: (0,0),(1,0),(0,1)
-        return [(d, d), (2 * c - d, d), (2 * c - d, c - d), (c - d, c - d), (c - d, 2 * c - d), (d, 2 * c - d)]
-    if tag == "M5":  # 3x1 Band Saw
-        return [(d, d), (3 * c - d, d), (3 * c - d, c - d), (d, c - d)]
-    if tag == "M6":  # 3-cell L Parts Wash (distinct chamfer at inner-bottom corner)
-        return [
-            (d + ch, d),
-            (2 * c - d, d),
-            (2 * c - d, c - d),
-            (c - d, c - d),
-            (c - d, 2 * c - d),
-            (d, 2 * c - d),
-            (d, d + ch),
-        ]
-    if tag == "M7":  # 2x1 Compressor
-        return [(d, d), (2 * c - d, d), (2 * c - d, c - d), (d, c - d)]
-    # M8: 2x1 Tool Rack (all 4 corners chamfered -> distinct from M7 and 180-deg rotationally invariant!)
-    return [
-        (d + ch, d),
-        (2 * c - d - ch, d),
-        (2 * c - d, d + ch),
-        (2 * c - d, c - d - ch),
-        (2 * c - d - ch, c - d),
-        (d + ch, c - d),
-        (d, c - d - ch),
-        (d, d + ch),
-    ]
-
-
 def workshop(rng: Random, i: int) -> Task:
-    """Multi-rule 6x6 CNC workshop layout: 8 rotatable L/T/rect machines with exact solver-proven unique placement."""
-    gw, gh = 6, 6
+    """Multi-rule 7x6 CNC workshop floor layout: 7 irregular polyomino machines with isolation, workflow & aisle rules."""
+    gw, gh = 7, 6
     cell = 1000.0
     inset = 100.0
-    base_cells: dict[str, list[tuple[int, int]]] = {
-        "M1": [(0, 0), (1, 0), (0, 1), (1, 1)],
-        "M2": [(0, 0), (1, 0), (2, 0), (0, 1)],
-        "M3": [(0, 0), (1, 0), (2, 0), (1, 1)],
-        "M4": [(0, 0), (1, 0), (0, 1)],
-        "M5": [(0, 0), (1, 0), (2, 0)],
-        "M6": [(0, 0), (1, 0), (0, 1)],
-        "M7": [(0, 0), (1, 0)],
-        "M8": [(0, 0), (1, 0)],
-    }
-    labels = {
+    sizes = [5, 5, 5, 5, 4, 4, 4]
+    names = ["M1", "M2", "M3", "M4", "M5", "M6", "M7"]
+    roles = {
         "M1": "M1 MILL",
         "M2": "M2 LATHE",
         "M3": "M3 CMM",
-        "M4": "M4 WELD",
-        "M5": "M5 SAW",
-        "M6": "M6 WASH",
-        "M7": "M7 COMP",
-        "M8": "M8 RACK",
+        "M4": "M4 PRESS",
+        "M5": "M5 WELD",
+        "M6": "M6 SAW",
+        "M7": "M7 WASH",
     }
-    items = [(k, _poly_rotations(v)) for k, v in base_cells.items()]
     while True:
-        door = (rng.choice([1, 2, 3, 4]), 0)
-        col = (rng.randint(1, 4), rng.randint(1, 4))
-        elec = (5, rng.randint(1, 4))
-        power = (rng.randint(1, 4), rng.choice([4, 5]))
-        if len({door, col, elec, power}) < 4:
+        door = (rng.choice(range(1, gw - 1)), 0)
+        col = (rng.randint(1, gw - 2), rng.randint(1, gh - 2))
+        elec = (gw - 1, rng.randint(1, gh - 2))
+        power = (rng.randint(1, gw - 2), rng.choice([gh - 2, gh - 1]))
+        fixed = {door, col, elec}
+        if len(fixed | {power}) < 4:
             continue
-        sols, nodes, min_c = _solve_workshop_csp(gw, gh, {door, col, elec}, door, power, items)
-        if len(sols) != 1 or min_c < 3 or nodes < 800:
+        aisle = _make_varied_aisle(rng, gw, gh, fixed, door, 7)
+        if not aisle:
             continue
-        sol = sols[0]
-        # Keep oracle within 60 actions (<= 4 machines need rotation from their catalog orientation).
-        n_rot = sum(1 for m in base_cells if sol[m][5] != 0)
-        if n_rot <= 4:
+        occ = frozenset((x, y) for x in range(gw) for y in range(gh)) - fixed - aisle
+        parts = nesting.split(rng, occ, sizes)
+        if not parts:
+            continue
+        walkable = aisle | {door}
+        if not all(any((x + dx, y + dy) in walkable for x, y in p for dx, dy in nesting.SIDES) for p in parts):
+            continue
+        shapes = [nesting.home(list(p)) for p in parts]
+        if len({nesting.kind(s) for s in shapes}) != len(shapes):
+            continue
+        if any((len({x for x, _ in s}) == 1 or len({y for _, y in s}) == 1) and len(s) >= 4 for s in shapes):
+            continue
+        if any(len({nesting.turned(s, q) for q in range(4)}) < 2 for s in shapes):
+            continue
+        pmap = dict(zip(names, parts, strict=True))
+        top_c = [m for m, p in pmap.items() if any(y == gh - 1 for _, y in p)]
+        pwr_c = [m for m, p in pmap.items() if any(abs(x - power[0]) + abs(y - power[1]) <= 1 for x, y in p)]
+        if not top_c or not pwr_c:
+            continue
+        m_top = rng.choice(top_c)
+        pwr_rem = [m for m in pwr_c if m != m_top]
+        if not pwr_rem:
+            continue
+        m_pwr = rng.choice(pwr_rem)
+        hz_p = [
+            (ma, mb)
+            for ma in names
+            for mb in names
+            if ma != mb
+            and ({y for _, y in pmap[ma]} & {y for _, y in pmap[mb]})
+            and all(not (dy == sy and dx > sx) for sx, sy in pmap[ma] for dx, dy in pmap[mb])
+        ]
+        nt_p: list[tuple[str, str]] = []
+        ot_p: list[tuple[str, str]] = []
+        for a_i in range(len(names)):
+            for b_i in range(a_i + 1, len(names)):
+                ma, mb = names[a_i], names[b_i]
+                pa, pb = pmap[ma], pmap[mb]
+                if all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in pa for x2, y2 in pb):
+                    nt_p.append((ma, mb))
+                elif {ma, mb} != {m_top, m_pwr} and any(
+                    abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in pa for x2, y2 in pb
+                ):
+                    ot_p.append((ma, mb))
+        if len(hz_p) < 2 or len(nt_p) < 2 or len(ot_p) < 2:
+            continue
+        chosen_hz = rng.sample(hz_p, 2)
+        chosen_nt = rng.sample(nt_p, 2)
+        chosen_ot = rng.sample(ot_p, 2)
+
+        def u_ok(name: str, cells: tuple[tuple[int, int], ...], mt: str = m_top, mp: str = m_pwr, ppt: tuple[int, int] = power) -> bool:
+            if name == mt:
+                return any(y == gh - 1 for _, y in cells)
+            if name == mp:
+                return any(abs(x - ppt[0]) + abs(y - ppt[1]) <= 1 for x, y in cells)
+            return True
+
+        rules: list[tuple[str, str, Callable[[_LayoutOpt, _LayoutOpt], bool]]] = [
+            *((a, b, _not_right_of_opt) for a, b in chosen_hz),
+            *((a, b, _no_touch_opt) for a, b in chosen_nt),
+            *((a, b, _ortho_opt) for a, b in chosen_ot),
+        ]
+        items = [(names[k], _poly_rotations(list(shapes[k]))) for k in range(len(parts))]
+        sols, nodes, min_c = _solve_layout_csp(gw, gh, fixed, door, items, u_ok, rules, max_nodes=45000)
+        if len(sols) == 1 and min_c >= 10 and nodes >= 6000:
             break
 
     start: list[Step] = []
     fw, fh = gw * cell, gh * cell
-    # Double-line workshop outer walls & 6x6 floor bay grid
     start += [
         {"cmd": "rectang", "p1": [-220.0, -220.0], "p2": [fw + 220.0, fh + 220.0]},
         {"cmd": "rectang", "p1": [0.0, 0.0], "p2": [fw, fh]},
@@ -1919,9 +1261,8 @@ def workshop(rng: Random, i: int) -> Task:
         start.append({"cmd": "text", "at": [k * cell + 420.0, -480.0], "height": 180.0, "text": str(k)})
     for k in range(gh):
         start.append({"cmd": "text", "at": [-640.0, k * cell + 400.0], "height": 180.0, "text": str(k)})
-    start.append({"cmd": "text", "at": [950.0, fh + 380.0], "height": 220.0, "text": "WORKSHOP FLOOR (1000 MM BAYS)"})
+    start.append({"cmd": "text", "at": [1100.0, fh + 380.0], "height": 220.0, "text": "WORKSHOP FLOOR (1000 MM BAYS)"})
 
-    # Fixed features: DOOR (with architectural 90-deg swing arc), COL, ELEC, PWR
     dx_d, dy_d = door[0] * cell, door[1] * cell
     mid_arc = (dx_d + 850.0 * math.cos(math.pi / 4), dy_d + 850.0 * math.sin(math.pi / 4))
     start += [
@@ -1947,98 +1288,98 @@ def workshop(rng: Random, i: int) -> Task:
         {"cmd": "text", "at": [px_p + 250.0, py_p + 430.0], "height": 150.0, "text": "PWR"},
     ]
 
-    # Staging area on the right: spacious slots so rotating any machine in place never collides with neighbors!
-    slots: dict[str, tuple[float, float]] = {
-        "M1": (7400.0, 4000.0),
-        "M2": (10600.0, 4000.0),
-        "M3": (7400.0, 1400.0),
-        "M4": (11400.0, 1400.0),
-        "M5": (7400.0, -500.0),
-        "M6": (11400.0, -1000.0),
-        "M7": (14600.0, 4400.0),
-        "M8": (14600.0, 2200.0),
-    }
-    start.append({"cmd": "text", "at": [7500.0, fh + 580.0], "height": 220.0, "text": "STAGING AREA (ROTATE 90 DEG, NO FLIP)"})
+    tray_x0 = fw + 1500.0
+    pitch_x, pitch_y = 4750.0, 4800.0
+    slot_coords = [
+        (tray_x0 + (idx % 3) * pitch_x, fh - 3800.0 - (idx // 3) * pitch_y) for idx in range(len(names))
+    ]
+    start.append({"cmd": "text", "at": [tray_x0, fh + 1150.0], "height": 220.0, "text": "STAGING AREA (ROTATE 90 DEG, NO FLIP)"})
 
+    lies_right = set(rng.sample(names, 3))
     steps: list[Step] = []
     other_way: list[Step] = []
     erase_ids: list[str] = []
-    all_pts: list[tuple[float, float]] = [(-680.0, -560.0), (fw + 260.0, fh + 650.0)]
+    all_pts: list[tuple[float, float]] = [(-680.0, -560.0), (fw + 260.0, fh + 1500.0)]
 
-    for name, bcells in base_cells.items():
-        sx, sy = slots[name]
-        poly = _machine_poly(name, cell, inset)
-        w0 = max(x for x, _ in bcells) + 1
-        h0 = max(y for _, y in bcells) + 1
-        # Pivot at local center of the machine's bounding box so rotating in place stays compact!
+    for idx, name in enumerate(names):
+        sx, sy = slot_coords[idx]
+        target_cells = pmap[name]
+        target_home = nesting.home(list(target_cells))
+        tx = min(x for x, _ in target_cells)
+        ty = min(y for _, y in target_cells)
+        if name in lies_right:
+            quarters = 0
+        else:
+            quarters = rng.choice([q for q in (1, 2, 3) if nesting.turned(target_home, q) != target_home])
+        lying = nesting.turned(target_home, quarters)
+        back_deg = ((4 - quarters) % 4) * 90.0
+        poly = _inset_poly(lying, cell, inset)
+        w0 = max(x for x, _ in lying) + 1
+        h0 = max(y for _, y in lying) + 1
         piv_loc = (w0 * cell / 2, h0 * cell / 2)
         piv_w = (sx + piv_loc[0], sy + piv_loc[1])
         w_poly = [(sx + x, sy + y) for x, y in poly]
         all_pts += w_poly
         start.append({"id": name, "cmd": "pline", "closed": True, "vertices": [[*p] for p in w_poly]})
-        start.append({"cmd": "text", "at": [sx + 100.0, sy + h0 * cell + 120.0], "height": 160.0, "text": labels[name]})
+        start.append({"cmd": "text", "at": [sx + 80.0, sy + h0 * cell + 140.0], "height": 165.0, "text": roles[name]})
 
-        tx, ty, _, _, _, rdeg = sol[name]
-        # Compute exact bounding box lower-left after rotating around piv_w by rdeg CCW!
         rot_corners = []
-        for cx, cy in bcells:
+        for cx, cy in lying:
             for ox_c in (cx * cell, (cx + 1) * cell):
                 for oy_c in (cy * cell, (cy + 1) * cell):
-                    q = _rot((ox_c - piv_loc[0], oy_c - piv_loc[1]), float(rdeg))
+                    q = _rot((ox_c - piv_loc[0], oy_c - piv_loc[1]), back_deg)
                     rot_corners.append((piv_w[0] + q[0], piv_w[1] + q[1]))
-        min_rx = min(p[0] for p in rot_corners)
-        min_ry = min(p[1] for p in rot_corners)
-        dx = tx * cell - min_rx
-        dy = ty * cell - min_ry
-
-        if rdeg != 0:
+        dx = tx * cell - min(p[0] for p in rot_corners)
+        dy = ty * cell - min(p[1] for p in rot_corners)
+        if back_deg != 0.0:
             rot_poly_w = [
-                (piv_w[0] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[0], piv_w[1] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[1])
+                (
+                    piv_w[0] + _rot((x - piv_loc[0], y - piv_loc[1]), back_deg)[0],
+                    piv_w[1] + _rot((x - piv_loc[0], y - piv_loc[1]), back_deg)[1],
+                )
                 for x, y in poly
             ]
             all_pts += rot_poly_w
-            steps.append({"cmd": "rotate", "handles": [f"@{name}"], "base": [*piv_w], "angle": float(rdeg)})
+            steps.append({"cmd": "rotate", "handles": [f"@{name}"], "base": [*piv_w], "angle": back_deg})
         steps.append({"cmd": "move", "handles": [f"@{name}"], "delta": [dx, dy]})
 
-        # Second independent route: redraw the final rotated+translated machine directly and erase the staging copy.
-        final_poly = [
-            [
-                piv_w[0] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[0] + dx,
-                piv_w[1] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[1] + dy,
-            ]
-            for x, y in poly
-        ]
-        other_way.append({"cmd": "pline", "closed": True, "vertices": final_poly})
+        goal_poly = [[*p] for p in _inset_poly(target_cells, cell, inset)]
+        other_way.append({"cmd": "pline", "closed": True, "vertices": goal_poly})
         erase_ids.append(f"@{name}")
     other_way.append({"cmd": "erase", "handles": erase_ids})
 
     xs, ys = [p[0] for p in all_pts], [p[1] for p in all_pts]
+    rules_text = (
+        "(1) No machine may overlap another machine, DOOR, COL, or ELEC (machines may occupy or touch PWR). "
+        f"(2) {m_top} must touch the top wall (at least one bay in row {gh - 1}). "
+        f"(3) {m_pwr} must either occupy PWR or share a bay edge with PWR. "
+        f"(4) Horizontal discharge clearance: no bay of {chosen_hz[0][1]} may sit directly to the right of any bay of {chosen_hz[0][0]}, "
+        f"and no bay of {chosen_hz[1][1]} may sit directly to the right of any bay of {chosen_hz[1][0]} (same row with a higher column number). "
+        f"(5) Isolation: {chosen_nt[0][0]} and {chosen_nt[0][1]} must not touch (not even at a corner), "
+        f"and {chosen_nt[1][0]} and {chosen_nt[1][1]} must not touch (not even at a corner). "
+        f"(6) Workflow adjacency: {chosen_ot[0][0]} must share a bay edge with {chosen_ot[0][1]}, "
+        f"and {chosen_ot[1][0]} must share a bay edge with {chosen_ot[1][1]}. "
+        "(7) Walkable aisle: starting from DOOR and stepping horizontally or vertically through empty bays "
+        "(not occupied by any machine, COL, or ELEC), the reachable walkable region (DOOR together with all empty "
+        "bays connected to it) must touch every machine M1 through M7 along at least one bay edge."
+    )
     return Task(
         id=f"workshop-{i}",
         template="workshop",
         kind="long",
-        prompt="Place all eight machines (M1 through M8) from the staging area on the right onto the 6x6 workshop "
-        "floor grid on the left (each bay is 1000x1000 mm, columns 0 to 5 left-to-right and rows 0 to 5 "
-        "bottom-to-top). Any machine may be rotated in 90-degree steps in the plane, but must NOT be mirror-flipped "
-        "or resized. Align each machine onto its grid bays so every outer edge stays inset 100 mm from the bay "
-        "lines (every machine is already drawn with that 100 mm inset). Leave no copies in the staging area, and "
-        "leave the walls, grid, fixed features, and all labels untouched. All of the following rules must hold at once: "
-        "(1) No machine may overlap another machine, DOOR, COL, or ELEC (machines may occupy or touch PWR). "
-        "(2) M1 (2x2 MILL) must touch the top wall (at least one bay in row 5). "
-        "(3) M2 (4-bay L LATHE) must either occupy PWR or share a bay edge with PWR, and must not share a bay edge with M4. "
-        "(4) M3 (4-bay T CMM) must sit entirely in rows 0 to 3, and must not touch M1, M2, or M7, not even at a corner. "
-        "(5) M4 (3-bay L WELD) must touch the left wall (at least one bay in column 0). "
-        "(6) M5 (3x1 SAW) must share a bay edge with M1. "
-        "(7) M6 (3-bay L WASH) must touch the bottom wall (at least one bay in row 0). "
-        "(8) M7 (2x1 COMP) must share a bay edge with M4. "
-        "(9) M8 (2x1 RACK) must touch the right wall (at least one bay in column 5) and share a bay edge with M5. "
-        "(10) Walkable aisle: starting at DOOR and stepping horizontally or vertically through empty bays "
-        "(not occupied by any machine, COL, or ELEC), there must be a connected path reaching at least one empty "
-        "bay that shares a bay edge with every machine M1 through M8.",
-        view=around(min(xs) - 200.0, min(ys) - 200.0, max(xs) + 300.0, max(ys) + 300.0),
+        prompt="Place all seven machines (M1 through M7) from the staging area on the right onto the "
+        f"{gw}x{gh} workshop floor grid on the left (each bay is 1000x1000 mm, columns 0 to {gw - 1} left-to-right "
+        f"and rows 0 to {gh - 1} bottom-to-top). Any machine may be rotated in 90-degree steps in the plane, but "
+        "must NOT be mirror-flipped or resized. Align each machine onto its grid bays so every outer edge stays "
+        "inset 100 mm from the bay lines (every machine is already drawn with that 100 mm inset). Leave no copies "
+        "in the staging area, and leave the walls, grid, fixed features, and all labels untouched. There is exactly "
+        "one layout satisfying all of the following rules at once: " + rules_text,
+        view=around(min(xs) - 250.0, min(ys) - 250.0, max(xs) + 350.0, max(ys) + 350.0),
         start=start,
         steps=steps,
         other_ways=[other_way],
+        max_steps=100,
+        mode="controls",
     )
 
 
@@ -2057,9 +1398,6 @@ PUBLIC: dict[str, Template] = {
         revisions,
         keyfit,
         manifold,
-        doorway,
-        motor_swap,
-        panel_rev,
         backplane,
         workshop,
     )

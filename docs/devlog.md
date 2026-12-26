@@ -178,3 +178,18 @@ a person to read.
 - When Sonnet read a task, thought about it and gave up in plain words without touching the app, the run was marked as a
   broken connection and did not count. It now counts from the moment a model has been given the task. One recorded run
   was affected.
+
+**Multi-rule spatial layouts (`backplane` and `workshop`, branch `hard-neon`).** Fourteen visual read-off probes (valve
+chirality, rotated gaskets, scattered symbol counts, twin-wing mirror audits, gear trains, sheet-metal folding, 16-room
+diffs) all scored 84/84 on Sonnet, and three busy realistic drafting revisions (`doorway`, `motor_swap`, `panel_rev`)
+also fell to Sonnet via `LIST` + arithmetic. Moving to multi-rule layout planning in `mode="controls"` revealed a clear
+lesson: adding *more* local wall and pairwise rules to 8 small pieces on a 6×6 grid made tasks *easier* (Sonnet solved
+4/4 in 226–280 s by unrolling a local deduction chain in extended thinking). Scaling up to 7 distinct irregular
+pentomino/tetromino pieces on a 7×6 grid with only two unary anchors (`min_c >= 10`), non-local directional clearances
+(column-wise thermal convection in `backplane`; horizontal discharge clearance in `workshop`), corner-free isolations,
+and a floating 7-bay connected aisle/channel (uniqueness proven by an exact MRV + cell-first bitmask solver, 55 oracle
+actions in `max_steps=100`, `other_ways` verified) broke that shortcut: `ws_pento7` probed 0/6 on Sonnet, and after
+fixing a quantifier/origin wording ambiguity caught in a Haiku replay, `--repeat 3` on `cc-sonnet` (`controls`) gave
+`backplane-1` 0/3, `backplane-2` 2/3, `workshop-1` 1/3, and `workshop-2` 2/3 (7/12 failures overall, with clean 46–55
+step solves on every pass and zero harness or wording issues). Earlier `keyfit` and `manifold` tasks were kept and
+rebuilt cleanly post-merge; `doorway`, `motor_swap`, and `panel_rev` were dropped after Sonnet solved them.
