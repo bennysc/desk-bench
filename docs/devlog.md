@@ -245,7 +245,7 @@ the shape away, so estates must fill at least 80% of their frame.
 
 **An easy corner gives an estate away.** The first `estate-1` had a corner where only 142 shapes were possible. Sonnet solved it in
 three of three runs, and `estate-2`, with at least 337 everywhere, in none. Every outer field must now allow at least 250.
-On the final pair Sonnet failed all nine runs. DeepSeek, which fails most of the other tasks, solved `estate-2` once in three runs: it thought for
+On the final pair Sonnet failed all nine runs. DeepSeek, which fails most of the other tasks, solved `estate-2` in two of four runs. In the first it thought for
 four minutes, found a bar of four with a square on one end, and checked every lot. We read that run to be sure that no tool in the app
 had helped.
 
