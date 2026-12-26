@@ -13,6 +13,10 @@ Shape = tuple[Cell, ...]
 BESIDE = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 
+def beside(cell: Cell) -> list[Cell]:
+    return [(cell[0] + a, cell[1] + b) for a, b in BESIDE]
+
+
 def corner(cells: set[Cell]) -> Shape:
     a, b = min(x for x, _ in cells), min(y for _, y in cells)
     return tuple(sorted((x - a, y - b) for x, y in cells))
@@ -57,34 +61,50 @@ def grow(rng: Random, n: int, k: int) -> list[set[Cell]]:
     return [{(x - a, y - b) for x, y in lot} for lot in lots]
 
 
+class Land:
+    """The fields as bits of one number, which makes the search fast."""
+
+    def __init__(self, full: set[Cell], houses: list[Cell]) -> None:
+        self.cells = sorted(full)
+        self.order = {c: i for i, c in enumerate(self.cells)}
+        self.near = [sum(1 << self.order[c] for c in beside(cell) if c in full) for cell in self.cells]
+        self.house = sum(1 << self.order[h] for h in houses)
+
+    def shapes(self, first: int, n: int) -> set[Shape]:
+        """Every shape that a lot with this field could have: n connected fields with one house. Each set is made once."""
+        out: set[Shape] = set()
+
+        def extend(lot: int, size: int, edge: int, gone: int) -> None:
+            if size == n:
+                if lot & self.house:
+                    out.add(forms(corner({c for i, c in enumerate(self.cells) if lot >> i & 1}))[0])
+                return
+            while edge:
+                bit = edge & -edge
+                edge ^= bit
+                gone |= bit
+                if not (bit & self.house and lot & self.house):
+                    extend(lot | bit, size + 1, edge | (self.near[bit.bit_length() - 1] & ~lot & ~gone), gone)
+
+        extend(1 << first, 1, self.near[first], 1 << first)
+        return out
+
+    def giveaway(self, n: int) -> int:
+        """How many shapes are possible at the field that says most about them. Few means that it is a good place to start."""
+        outer = [i for i, near in enumerate(self.near) if near.bit_count() <= 2]
+        return min(len(self.shapes(i, n)) for i in outer)
+
+
 def splits(
     full: set[Cell], houses: list[Cell], n: int, limit: int = 2, most: int = 200_000
 ) -> tuple[set[frozenset[int]], int]:
     """Every way to split it into lots of n fields and one house that all have one shape, whatever that shape is, up to
-    `limit`, and how many lots were tried. Fields are bits of a number, which makes this fast."""
-    order = {c: i for i, c in enumerate(sorted(full))}
-    near = [sum(1 << order[x + a, y + b] for a, b in BESIDE if (x + a, y + b) in order) for x, y in sorted(full)]
-    cells = sorted(full)
-    house = sum(1 << order[h] for h in houses)
+    `limit`, and how many lots were tried."""
+    land = Land(full, houses)
+    cells, order, house = land.cells, land.order, land.house
     everything = (1 << len(cells)) - 1
     wide, high = max(x for x, _ in full) + 1, max(y for _, y in full) + 1
-
-    # The lot with the first field has one of these shapes. Every connected set of fields is made once.
-    shapes: set[Shape] = set()
-
-    def extend(lot: int, size: int, edge: int, out: int) -> None:
-        if size == n:
-            if lot & house:
-                shapes.add(forms(corner({c for i, c in enumerate(cells) if lot >> i & 1}))[0])
-            return
-        while edge:
-            bit = edge & -edge
-            edge ^= bit
-            out |= bit
-            if not (bit & house and lot & house):
-                extend(lot | bit, size + 1, edge | (near[bit.bit_length() - 1] & ~lot & ~out), out)
-
-    extend(1, 1, near[0], 1)
+    shapes = land.shapes(0, n)
     found: set[frozenset[int]] = set()
     tried = 0
 
@@ -139,7 +159,9 @@ def solid(full: set[Cell], filled: float) -> bool:
     return len(out) + len(full) == (wide + 2) * (high + 2)
 
 
-def plan(rng: Random, n: int, k: int, filled: float, enough: int) -> tuple[list[set[Cell]], list[Cell], int]:
+def plan(
+    rng: Random, n: int, k: int, filled: float, enough: int, least: int = 0
+) -> tuple[list[set[Cell]], list[Cell], int]:
     """Lots and the house on each, where only one split works and finding it takes some trying."""
     while True:
         lots = grow(rng, n, k)
@@ -152,18 +174,21 @@ def plan(rng: Random, n: int, k: int, filled: float, enough: int) -> tuple[list[
                 found, tried = splits(full, houses, n)
             except OverflowError:
                 continue
-            if len(found) == 1 and tried >= enough:
+            if len(found) == 1 and tried >= enough and Land(full, houses).giveaway(n) >= least:
                 k_order = rng.sample(range(k), k)
                 return [lots[i] for i in k_order], [houses[i] for i in k_order], tried
 
 
 FIELDS, HEIRS, FILLED, ENOUGH = 8, 8, 0.8, 2000
+LEAST = (
+    250  # shapes possible at every outer field. Where one corner allowed only 142, Sonnet found the split each time.
+)
 SIDE = 100  # metres
 
 
 def estate(rng: Random, i: int) -> Task:
     """Ability: discover the one shape that divides a region evenly, when nobody shows it."""
-    lots, houses, _ = plan(rng, FIELDS, HEIRS, FILLED, ENOUGH)
+    lots, houses, _ = plan(rng, FIELDS, HEIRS, FILLED, ENOUGH, LEAST)
     letters = [chr(65 + k) for k in range(HEIRS)]
     high = max(y for lot in lots for _, y in lot)
     cells = sorted((c for lot in lots for c in lot), key=lambda c: (c[1], c[0]))  # numbered like the lines of a page
