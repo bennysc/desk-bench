@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 
 from .models import MODELS
 from .replay import write_replay
@@ -35,11 +36,27 @@ def main() -> None:
             print(write_replay(path))
     else:
         jobs = [MODELS[m] for _ in range(a.repeat) for m in a.models]
+        failed = 0
         with ThreadPoolExecutor(a.parallel) as pool:
-            for res in pool.map(lambda m: run_plate(m, a.out, Limits(steps=a.steps, cost_usd=a.cost)), jobs):
-                g = res.get("grade") or {}
-                print(f"{res['short']:15} {res['end']:14} right={g.get('passed')} typed_commands={len(res.get('typed_commands', []))} facts={g.get('facts')} extra={g.get('unexpected')} "
-                      f"steps={res['steps']} bad={res['bad_actions']} late={res['late']} ${res['cost']:.4f} {res['seconds']}s {res['run']} {res.get('error', '')[:200]}", flush=True)  # fmt: skip
+            futures = {pool.submit(run_plate, m, a.out, Limits(steps=a.steps, cost_usd=a.cost)): m for m in jobs}
+            for f in as_completed(futures):
+                try:
+                    print(summary(f.result()), flush=True)
+                except Exception as ex:  # one broken run must not hide the others
+                    failed += 1
+                    print(f"{futures[f].short:15} CRASHED {ex!r}", flush=True)
+        print(f"{len(jobs)} runs asked for, {len(jobs) - failed} recorded")
+        raise SystemExit(failed > 0)
+
+
+def summary(res: dict[str, Any]) -> str:
+    g = res.get("grade") or {}
+    return (
+        f"{res['short']:15} {res['end']:14} right={g.get('passed')} facts={g.get('facts')} extra={g.get('unexpected')} "
+        f"steps={res['steps']} typed_commands={len(res.get('typed_commands', []))} bad={res['bad_actions']} late={res['late']} "
+        f"${res['cost']:.4f} model={res['model_seconds']}s app={res['app_seconds']}s total={res['seconds']}s "
+        f"{res['run']} {res.get('error', '')[:200]}"
+    )
 
 
 if __name__ == "__main__":

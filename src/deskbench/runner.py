@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,7 +61,7 @@ def run_plate(
     model: Model, out: Path | None = None, limits: Limits | None = None, size: tuple[int, int] = (1920, 1080)
 ) -> dict[str, Any]:
     limits = limits or Limits()
-    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")[:-3]
+    stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     log = RunLog((out or ROOT / "runs") / f"plate_{model.short}_{stamp}")
     meta = {
         "task": "plate",
