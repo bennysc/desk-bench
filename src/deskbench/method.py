@@ -1,6 +1,6 @@
-"""Did the run follow the instructions? Judged from the logs, apart from whether the drawing is right.
+"""How the run was done, read from the logs and kept apart from whether the drawing is right.
 
-Only rules stated in the prompt are checked. Each finding names the steps, so a person can confirm it.
+These are counts, not faults. A way of working is only judged when a task's own prompt asks for it.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ IDLE = "Command:"
 def typed_commands(agent: list[dict[str, Any]], env: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Steps that typed letters while no command was running, which is how a command name is entered.
 
-    Letters typed while a command is asking for something are answers to its prompt, and are allowed.
+    Letters typed while a command is asking for something are answers to its prompt, so they do not count.
     """
     prompt_after = {r["step"]: r["state"]["cmdline"]["prompt"] for r in env}
     out, prompt = [], prompt_after.get(0, IDLE)
@@ -26,8 +26,3 @@ def typed_commands(agent: list[dict[str, Any]], env: list[dict[str, Any]]) -> li
             out.append({"step": row["step"], "typed": text})
         prompt = prompt_after.get(row["step"], prompt)
     return out
-
-
-def check(agent: list[dict[str, Any]], env: list[dict[str, Any]]) -> dict[str, Any]:
-    broken = typed_commands(agent, env)
-    return {"followed": not broken, "rules": {"no_typed_commands": {"followed": not broken, "steps": broken}}}

@@ -1,0 +1,32 @@
+{
+ "glm-flash": {
+  "pixels": {
+   "answers": 150,
+   "cost": 0.07151,
+   "read_as_pixels": {
+    "median_px": 1.0,
+    "worst_px": 2.0,
+    "hits": 150
+   },
+   "read_as_norm1000": {
+    "median_px": 963.6,
+    "worst_px": 1713.0,
+    "hits": 0
+   }
+  },
+  "norm1000": {
+   "answers": 150,
+   "cost": 0.08006,
+   "read_as_pixels": {
+    "median_px": 498.0,
+    "worst_px": 892.0,
+    "hits": 1
+   },
+   "read_as_norm1000": {
+    "median_px": 1.0,
+    "worst_px": 998.2,
+    "hits": 149
+   }
+  }
+ }
+}

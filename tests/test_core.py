@@ -1,7 +1,7 @@
 import pytest
 
 from deskbench.actions import BadAction, normalize_keys, parse
-from deskbench.method import check
+from deskbench.method import typed_commands
 from deskbench.plate import GOAL, score
 from deskbench.runlog import diff
 from deskbench.runner import trimmed
@@ -55,7 +55,7 @@ def test_only_newest_screenshots_are_sent():
     assert all("_shot" not in m for m in out)
 
 
-def test_typed_command_names_break_the_rule_but_answers_do_not():
+def test_typed_command_names_are_counted_but_answers_are_not():
     def typed(step: int, text: str) -> dict:
         return {"step": step, "action": {"name": "type", "args": {"text": text}}}
 
@@ -63,5 +63,5 @@ def test_typed_command_names_break_the_rule_but_answers_do_not():
         return {"step": step, "state": {"cmdline": {"prompt": p}}}
 
     env = [prompt(0, "Command: "), prompt(1, "CIRCLE Specify radius of circle or [Diameter]:"), prompt(2, "Command: ")]
-    assert check([typed(1, "CIRCLE 0,0"), typed(2, "3")], env)["followed"] is False
-    assert check([typed(1, "10,10"), typed(2, "D")], env)["followed"] is True
+    assert [x["step"] for x in typed_commands([typed(1, "CIRCLE 0,0"), typed(2, "3")], env)] == [1]
+    assert typed_commands([typed(1, "10,10"), typed(2, "D")], env) == []

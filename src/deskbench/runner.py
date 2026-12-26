@@ -20,8 +20,6 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 
 - Call exactly one tool per turn. After each action you get a new screenshot.
 - Positions are {coords}. The top-left corner is 0,0.
-- Work with the toolbars, menus and drawing area. You may type numbers, distances and coordinates when the \
-application asks for them. Do not type command names or run scripts.
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
 - Call done when the task is finished. You have at most {steps} turns."""
@@ -102,7 +100,9 @@ def run_plate(
             log.env(res["steps"] + 1, state, action="final")
             log.shot(res["steps"] + 1, env.screenshot())
             res["grade"] = plate.score(state["entities"])
-            res["method"] = method.check(read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl"))
+            res["typed_commands"] = method.typed_commands(
+                read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl")
+            )
     except EnvError as ex:
         res.update(end="app_exited" if ex.app_dead else "harness_error", error=str(ex)[:1500])
     res["seconds"] = round(time.time() - t0, 1)

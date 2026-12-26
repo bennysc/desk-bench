@@ -21,17 +21,17 @@ KEY_FILE = Path.home() / ".config" / "deskbench" / ".env"
 class Model:
     short: str
     id: str
-    host: str  # the maker's own API, so every step of every run is served the same way
+    host: str  # one fixed host per model: the maker's own API unless it trains on prompts
     coords: CoordSpace = "pixels"  # set from `deskbench calibrate`, never by guesswork
 
 
 MODELS = {
     m.short: m
     for m in (
-        Model("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "deepseek"),
+        Model("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "siliconflow/fp8"),
         Model("glm-flash", "z-ai/glm-5.3-flash", "z-ai"),
-        Model("helium", "google/gemini-helium", "google-ai-studio"),
-        Model("neon", "google/gemini-4-neon", "google-ai-studio"),
+        Model("helium", "google/gemini-helium", "google-ai-studio", "norm1000"),
+        Model("neon", "google/gemini-4-neon", "google-ai-studio", "norm1000"),
         Model("sonnet", "anthropic/claude-sonnet-5.6", "anthropic"),
         Model("opus", "anthropic/claude-opus-5.6", "anthropic"),
         Model("terra", "openai/gpt-6.1-terra", "openai"),
