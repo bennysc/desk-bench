@@ -28,6 +28,8 @@ class Fact:
     solid: cube root of its volume, centre x y z. plane: normal, distance from 0,0,0. cylinder: axis, where the axis
     passes 0,0,0, radius. Both end with the square root of the area and the centre of the face. The roots make every
     number a length, so one tolerance fits all. face: any other surface, as the square root of its area and its centre.
+
+    picture: the mean and the spread of each field of an output, from 0 to 255, with the output's name as the note.
     """
 
     kind: str
@@ -196,6 +198,8 @@ def facts(entities: list[dict[str, Any]]) -> list[Fact]:
             out.append(Fact("solid", (math.cbrt(g["volume"]), *g["mid"])))
         elif g["type"].startswith("other "):  # a cone or a fillet: its size, its middle and its kind say enough
             out.append(Fact("face", (math.sqrt(g["area"]), *g["mid"]), g["type"][6:]))
+        elif g["type"] == "picture":
+            out.append(Fact("picture", tuple(g["fields"]), e["handle"]))
         elif g["type"] in ("plane", "cylinder"):
             out.append(Fact(g["type"], (*g["shape"], math.sqrt(g["area"]), *g["mid"])))
         else:

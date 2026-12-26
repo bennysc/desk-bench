@@ -17,12 +17,17 @@ ROOT = Path(__file__).resolve().parents[2]
 APPS = {
     "cadcraft": (os.environ.get("DESKBENCH_IMAGE", "deskbench/cadcraft:app"), "env_server.py"),
     "solidcraft": ("deskbench/solidcraft:app", "solid_server.py"),
+    "materialcraft": ("deskbench/materialcraft:app", "material_server.py"),
 }
 # standard: the app as it is. controls: typed command names are switched off in the app itself.
 Setup = Literal["standard", "controls"]
 # SolidCraft has no switch for the command search, which runs commands by name. It runs one at a time and cannot compute,
 # so it is no shortcut for tasks that need planning.
-SETUPS: dict[str, tuple[Setup, ...]] = {"cadcraft": ("standard", "controls"), "solidcraft": ("standard",)}
+SETUPS: dict[str, tuple[Setup, ...]] = {
+    "cadcraft": ("standard", "controls"),
+    "solidcraft": ("standard",),
+    "materialcraft": ("standard",),  # it has no typed commands
+}
 
 
 class EnvError(RuntimeError):

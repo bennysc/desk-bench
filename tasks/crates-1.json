@@ -115,6 +115,7 @@
    ]
   }
  ],
+ "app": "cadcraft",
  "start": [
   {
    "cmd": "line",

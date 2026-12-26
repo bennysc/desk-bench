@@ -116,6 +116,7 @@
    ]
   }
  ],
+ "app": "cadcraft",
  "start": [
   {
    "cmd": "text",

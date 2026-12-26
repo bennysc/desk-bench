@@ -44,6 +44,9 @@ def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
         free = [(x, y) for x, y in spots if not (-15 < x - hx < 170 and abs(y - hy) < 45)]
         x, y = max(free or spots, key=lambda s: math.dist(s, (hx, hy)))
         return "click", {"x": x, "y": y}
+    if op[0] == "pull":  # a wire from one plug to another
+        (x1, y1), (x2, y2) = (env.call("spot", **plug) for plug in op[1:])
+        return "drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
     if op[0] == "end":  # scroll a panel to its end, which does not depend on how far a notch goes
         x, y = env.call("button", label=op[1])
         return "scroll", {"x": x, "y": y, "direction": op[2], "amount": 20}

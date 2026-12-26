@@ -25,6 +25,13 @@ POLICY = {"AiFeatures": 0, "CheckForUpdates": 0, "UsageStatistics": 0, "ShowDona
 class SolidEnv(Env):
     """One window of SolidCraft on its own screen, with its own empty profile."""
 
+    app_path = APP
+
+    def variables(self) -> dict[str, str]:
+        with open(f"{self.dir}/policy.json", "w") as f:
+            json.dump(POLICY, f)
+        return {"SOLIDCRAFT_CONTROL_TOKEN": TOKEN, "SOLIDCRAFT_POLICY_FILE": f"{self.dir}/policy.json"}
+
     def __init__(self, size: tuple[int, int], scale: float, fill: bool = True) -> None:
         self.size, self.dir, self.port, self.i, self.ps = size, "/tmp/ep", 7900, 0, []
         shutil.rmtree(self.dir, ignore_errors=True)
@@ -33,11 +40,8 @@ class SolidEnv(Env):
         self.env = {
             "DISPLAY": ":10", "HOME": f"{self.dir}/home", "XDG_RUNTIME_DIR": f"{self.dir}/run", "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8", "LIBGL_ALWAYS_SOFTWARE": "1", "WINIT_UNIX_BACKEND": "x11", "DO_NOT_TRACK": "1",
-            "WINIT_X11_SCALE_FACTOR": str(scale), "SOLIDCRAFT_CONTROL_TOKEN": TOKEN,
-            "SOLIDCRAFT_POLICY_FILE": f"{self.dir}/policy.json",
+            "WINIT_X11_SCALE_FACTOR": str(scale), **self.variables(),
         }  # fmt: skip
-        with open(f"{self.dir}/policy.json", "w") as f:
-            json.dump(POLICY, f)
         quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         screen = ["Xvfb", ":10", "-screen", "0", f"{size[0]}x{size[1]}x24", "-ac", "+extension", "RANDR", "-nolisten", "tcp"]  # fmt: skip
         self.ps.append(subprocess.Popen(screen, **quiet))
@@ -46,7 +50,7 @@ class SolidEnv(Env):
         self.ps.append(subprocess.Popen(["openbox", "--config-file", self.window_rules(fill)], env=self.env, **quiet))
         self.log = open(f"{self.dir}/app.log", "w")
         t = time.time()
-        self.app = subprocess.Popen([APP, "--control", str(self.port)], env=self.env, stdout=self.log, stderr=self.log, cwd=self.dir)  # fmt: skip
+        self.app = subprocess.Popen([self.app_path, "--control", str(self.port)], env=self.env, stdout=self.log, stderr=self.log, cwd=self.dir)  # fmt: skip
         self.ps.append(self.app)
         while True:
             try:

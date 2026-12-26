@@ -38,6 +38,14 @@ RUN mkdir -p /opt/solidcraft && tar -xzf /tmp/app.tar.gz -C /opt/solidcraft && r
 ENV DO_NOT_TRACK=1 PYTHONUNBUFFERED=1
 WORKDIR /bench
 
+# MaterialCraft as released, pinned by checksum.
+FROM tools AS materialcraft
+ADD --checksum=sha256:f7a3edc749fb650e0504d7256019d9f54fb9f626b420f29c94b8f8225ff03f39 \
+    https://github.com/storytold/materialcraft/releases/download/v0.5.0/materialcraft-0.5.0-linux-x86_64.tar.gz /tmp/app.tar.gz
+RUN mkdir -p /opt/materialcraft && tar -xzf /tmp/app.tar.gz -C /opt/materialcraft --strip-components=1 && rm /tmp/app.tar.gz && ls /opt/materialcraft/bin
+ENV DO_NOT_TRACK=1 PYTHONUNBUFFERED=1
+WORKDIR /bench
+
 # Heavier image, only for the Windows-style and Mac-style desktop tests.
 FROM app AS desktops
 RUN apt-get update && apt-get install -y --no-install-recommends kwin-x11 plasma-desktop plasma-workspace breeze dbus-x11 xfwm4 xfce4-panel xfdesktop4 xfconf plank arc-theme \
