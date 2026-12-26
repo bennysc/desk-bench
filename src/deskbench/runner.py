@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from . import method
-from .actions import TOOLS, BadAction, parse
+from .actions import TOOLS, BadAction, CoordSpace, parse
+from .clis import Cli, play
 from .env import ROOT, ContainerEnv, EnvError, Setup
-from .geometry import TOLERANCE
+from .geometry import TOLERANCE, facts
 from .models import Model, ProviderError, chat
 from .oracle import Scripted
 from .runlog import RunLog, read_jsonl
@@ -74,7 +75,7 @@ def trimmed(messages: list[dict[str, Any]], keep: int, most: int) -> list[dict[s
 
 def run_task(
     task: Task,
-    model: Model | Scripted,
+    model: Model | Scripted | Cli,
     setup: Setup = "standard",
     out: Path | None = None,
     limits: Limits | None = None,
@@ -119,15 +120,20 @@ def run_task(
             env.reset(size, 1, task.setup, task.start)
             state = env.state()
             log.env(0, state, action=None)
-            at_change = None
+            desk = Desk(task, env, log, limits, size, res)
             try:
-                at_change = _loop(task, model, env, log, limits, size, res)
+                if isinstance(model, Cli):
+                    play(desk, model)
+                else:
+                    _loop(desk, model)
             except ProviderError as ex:
                 res.update(end="provider_error", error=str(ex))
             state = env.state()
             log.env(res["steps"] + 1, state, action="final")
             log.shot(res["steps"] + 1, env.screenshot())
-            res["grade"] = score(task, env.flat_entities(), res["requests_sent"], at_change, tolerance)
+            entities = env.flat_entities()
+            res["grade"] = score(task, entities, res["requests_sent"], desk.at_change, tolerance)
+            res["final"] = [f.to_json() for f in facts(entities)]
             res["typed_commands"] = method.typed_commands(
                 read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl")
             )
@@ -140,37 +146,95 @@ def run_task(
     return res
 
 
-def _loop(
-    task: Task,
-    model: Model | Scripted,
-    env: ContainerEnv,
-    log: RunLog,
-    limits: Limits,
-    size: tuple[int, int],
-    res: dict[str, Any],
-) -> list[dict[str, Any]] | None:
-    """Returns what was in the drawing when the first change was sent, if one was."""
-    at_change: list[dict[str, Any]] | None = None
-    coords = COORDS[model.coords].format(w=size[0], h=size[1])
-    png = env.screenshot()
+@dataclass
+class Reply:
+    note: str  # what became of the action
+    news: str = ""  # a new request from the user, if one arrived
+    png: bytes | None = None  # the next screenshot, unless the run is over
+
+
+class Desk:
+    """The app during one run: takes actions, writes the logs, and passes on new requests. Same for every kind of agent."""
+
+    def __init__(
+        self, task: Task, env: ContainerEnv, log: RunLog, limits: Limits, size: tuple[int, int], res: dict[str, Any]
+    ) -> None:
+        self.task, self.env, self.log, self.limits, self.size, self.res = task, env, log, limits, size, res
+        self.idle = 0
+        self.at_change: list[dict[str, Any]] | None = None  # the drawing when the first change was sent
+        self.png = env.screenshot()
+
+    def next_step(self) -> int:
+        self.res["steps"] += 1
+        self.log.shot(self.res["steps"], self.png)
+        return int(self.res["steps"])
+
+    def no_action(self, seen: dict[str, Any]) -> None:
+        self.idle += 1
+        cut = seen["finish"] == "length"
+        self.res["cut_off"] += cut
+        self.log.agent(self.res["steps"], **seen, note="cut off" if cut else "no tool call")
+        self._check_idle()
+
+    def _check_idle(self) -> None:
+        if self.idle >= self.limits.idle_turns:
+            self.res["end"] = "no_action"
+
+    def act(self, name: str, arguments: str, coords: CoordSpace, seen: dict[str, Any]) -> Reply:
+        step, res, action = self.res["steps"], self.res, None
+        try:
+            action = parse(name, json.loads(arguments or "{}"), self.size, coords)
+            reply = Reply("Done.")
+            self.idle = 0
+        except (BadAction, json.JSONDecodeError) as ex:
+            reply = Reply(f"Not run: {ex}")
+            self.idle += 1
+            res["bad_actions"] += 1
+        self.log.agent(step, **seen, action=vars(action) if action else None, note=reply.note)
+        if action and action.name == "done":
+            res["end"] = "done"
+            return reply
+        self._check_idle()
+        if res["end"]:
+            return reply
+        if action:
+            timing = self.env.act(action.name, action.args)
+            res["late"] += not timing["settled"]
+            res["app_seconds"] = round(res["app_seconds"] + timing["act_s"], 2)
+            state = self.env.state()
+            self.log.env(step, state, action=vars(action), **timing)
+            self.png = self.env.screenshot()
+            if ready(self.task, res["requests_sent"], state["entities"], state["cmdline"]["prompt"]):
+                self.at_change = self.at_change or state["entities"]
+                reply.news = self.task.stages[res["requests_sent"]].prompt
+                res["requests_sent"] += 1
+                res.setdefault("request_steps", []).append(step)
+        reply.png = self.png
+        return reply
+
+
+def _loop(desk: Desk, model: Model | Scripted) -> None:
+    res, limits = desk.res, desk.limits
+    coords = COORDS[model.coords].format(w=desk.size[0], h=desk.size[1])
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM.format(coords=coords, steps=limits.steps)},
         {
             "role": "user",
-            "content": [{"type": "text", "text": "Task: " + task.prompt}, image_part(png)],
+            "content": [{"type": "text", "text": "Task: " + desk.task.prompt}, image_part(desk.png)],
             "_shot": True,
         },
     ]
-    idle = 0
-    for step in range(1, limits.steps + 1):
-        res["steps"] = step
-        log.shot(step, png)
+    while not res["end"]:
+        if res["steps"] >= limits.steps:
+            res["end"] = "step_limit"
+            return
+        step = desk.next_step()
         t = time.time()
         sending = trimmed(messages, limits.keep_shots, limits.max_shots)
         if isinstance(model, Scripted):
-            data = model.reply(sending, env)
+            data = model.reply(sending, desk.env)
         else:
-            data = chat(model, sending, TOOLS, session=log.path.name)
+            data = chat(model, sending, TOOLS, session=desk.log.path.name)
         msg, usage = data["choices"][0]["message"], data.get("usage") or {}
         res["cost"] += usage.get("cost") or 0
         res["tokens_in"] += usage.get("prompt_tokens") or 0
@@ -188,60 +252,28 @@ def _loop(
         keep = {k: msg[k] for k in ("content", "tool_calls", "reasoning_details") if msg.get(k)}
         messages.append({"role": "assistant", "content": None, **keep})
         if not calls:
-            idle += 1
-            cut = seen["finish"] == "length"
-            res["cut_off"] += cut
-            log.agent(step, **seen, note="cut off" if cut else "no tool call")
-            if idle >= limits.idle_turns:
-                res["end"] = "no_action"
-                return at_change
-            why = "Your reply reached the length limit before it called a tool. " if cut else ""
+            desk.no_action(seen)
+            why = "Your reply reached the length limit before it called a tool. " if seen["finish"] == "length" else ""
             ask = why + "Call one tool to act, or call done if the task is finished."
             messages.append({"role": "user", "content": ask})
             continue
+        reply = desk.act(calls[0]["function"]["name"], calls[0]["function"]["arguments"], model.coords, seen)
+        messages.append({"role": "tool", "tool_call_id": calls[0]["id"], "content": reply.note})
         for extra in calls[1:]:
             messages.append(
                 {"role": "tool", "tool_call_id": extra["id"], "content": "Not run. Only one action per turn."}
             )
-        name, action, news = calls[0]["function"]["name"], None, ""
-        try:
-            action = parse(name, json.loads(calls[0]["function"]["arguments"] or "{}"), size, model.coords)
-            note = "Done."
-            idle = 0
-        except (BadAction, json.JSONDecodeError) as ex:
-            note = f"Not run: {ex}"
-            idle += 1
-            res["bad_actions"] += 1
-        reply = {"role": "tool", "tool_call_id": calls[0]["id"], "content": note}
-        messages.insert(len(messages) - len(calls[1:]), reply)
-        log.agent(step, **seen, action=vars(action) if action else None, note=note)
-        if action and action.name == "done":
-            res["end"] = "done"
-            return at_change
-        if idle >= limits.idle_turns:
-            res["end"] = "no_action"
-            return at_change
-        if action:
-            timing = env.act(action.name, action.args)
-            res["late"] += not timing["settled"]
-            res["app_seconds"] = round(res["app_seconds"] + timing["act_s"], 2)
-            state = env.state()
-            log.env(step, state, action=vars(action), **timing)
-            png = env.screenshot()
-            if ready(task, res["requests_sent"], state["entities"], state["cmdline"]["prompt"]):
-                at_change = at_change or state["entities"]
-                news = f" {NEWS}{task.stages[res['requests_sent']].prompt}"
-                res["requests_sent"] += 1
-                res.setdefault("request_steps", []).append(step)
-        messages.append(
-            {
-                "role": "user",
-                "content": [{"type": "text", "text": f"Screenshot after turn {step}.{news}"}, image_part(png)],
-                "_shot": True,
-            }
-        )
-        if res["cost"] >= limits.cost_usd:
+        if reply.png:
+            news = f" {NEWS}{reply.news}" if reply.news else ""
+            messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"Screenshot after turn {step}.{news}"},
+                        image_part(reply.png),
+                    ],
+                    "_shot": True,
+                }
+            )
+        if not res["end"] and res["cost"] >= limits.cost_usd:
             res["end"] = "cost_limit"
-            return at_change
-    res["end"] = "step_limit"
-    return at_change

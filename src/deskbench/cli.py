@@ -32,6 +32,15 @@ def main() -> None:
     r.add_argument("--cost", type=float, default=Limits.cost_usd, help="stop a run at this many dollars")
     r.add_argument("--out", type=Path)
     r.add_argument("--setup", choices=["standard", "controls"], default="standard")
+    t = sub.add_parser("try", help="cheap trial of draft tasks, with a report on what to improve")
+    t.add_argument("tasks", nargs="+", help="task ids or template names")
+    t.add_argument(
+        "--with", dest="testers", nargs="+", help="testers (default: the command-line agents installed here)"
+    )
+    t.add_argument("--setup", choices=["standard", "controls"], default="standard")
+    t.add_argument("--repeat", type=int, default=1)
+    t.add_argument("--parallel", type=int, default=4)
+    t.add_argument("--steps", type=int, default=100)
     c = sub.add_parser("calibrate", help="find each model's coordinate system")
     c.add_argument("models", nargs="*", default=sorted(MODELS))
     c.add_argument("-n", type=int, default=6)
@@ -50,6 +59,10 @@ def main() -> None:
         from .recipes import check_all
 
         raise SystemExit(check_all(a.rounds, a.parallel))
+    elif a.cmd == "try":
+        from .tries import trial
+
+        print(trial(a.tasks, a.testers, a.setup, a.repeat, a.parallel, a.steps))
     elif a.cmd == "replay":
         for path in a.runs:
             print(write_replay(path))
