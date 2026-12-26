@@ -66,18 +66,22 @@ class Headless:
 
 
 def replay(parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
-    """Run each part in turn on one new metric drawing. Returns the objects after each part, and the file."""
+    """Run each part in turn on one new metric drawing.
+
+    Returns the objects and the names of objects after each part, and the file at the end.
+    """
     h = Headless()
     try:
         h.tool("new_drawing", {"metric": True})
         names: dict[str, list[str]] = {}
-        states = []
+        states, named = [], []
         for part in parts:
             h.run(part, names)
             states.append(h.entities())
+            named.append(dict(names))
         path = "/tmp/replay.dxf"
         h.tool("save", {"path": path})
         with open(path, "rb") as f:
-            return {"states": states, "dxf": base64.b64encode(f.read()).decode()}
+            return {"states": states, "names": named, "dxf": base64.b64encode(f.read()).decode()}
     finally:
         h.p.kill()

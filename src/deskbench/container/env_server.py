@@ -31,6 +31,11 @@ class Server:
         """A fresh app. `start` is built without a window and opened as a file, so its steps cannot be undone."""
         self.e = Env(10, tuple(size), scale)
         self.e.check(scale)
+        self.fresh(setup, start)
+        return {"boot_s": round(self.e.boot, 2)}
+
+    def fresh(self, setup: list[list[Any]], start: list[dict[str, Any]] | None = None) -> None:
+        """Open a start file in the running app, then run the setup commands."""
         if start:
             path = "/tmp/start.dxf"
             with open(path, "wb") as f:
@@ -40,7 +45,6 @@ class Server:
         for command, params in setup:
             self.e.ex(command, params)
             time.sleep(0.5)
-        return {"boot_s": round(self.e.boot, 2)}
 
     def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         e = self.e

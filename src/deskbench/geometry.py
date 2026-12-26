@@ -179,3 +179,35 @@ def compare(got: list[Fact], want: list[Fact], tolerance: float = TOLERANCE) -> 
         "misses": misses,
         "extra": [f.to_json() for f in left],
     }
+
+
+def points_on(f: Fact, count: int = 41) -> list[tuple[float, float]]:
+    """Points spread along a shape, leaving out its very ends."""
+    ts = [(k + 0.5) / count for k in range(count)]
+    if f.kind == "line":
+        x1, y1, x2, y2 = f.nums
+        return [(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t) for t in ts]
+    if f.kind in ("circle", "arc"):
+        x, y, r = f.nums[:3]
+        first = math.atan2(f.nums[4] - y, f.nums[3] - x) if f.kind == "arc" else 0.0
+        sweep = _sweep(f) if f.kind == "arc" else 2 * math.pi
+        return [(x + r * math.cos(first + sweep * t), y + r * math.sin(first + sweep * t)) for t in ts]
+    return []
+
+
+def distance(f: Fact, x: float, y: float) -> float:
+    """From a point to the nearest place on a shape."""
+    if f.kind == "line":
+        x1, y1, x2, y2 = f.nums
+        size = (x2 - x1) ** 2 + (y2 - y1) ** 2
+        t = max(0.0, min(1.0, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / size)) if size else 0.0
+        return math.dist((x, y), (x1 + (x2 - x1) * t, y1 + (y2 - y1) * t))
+    if f.kind == "circle":
+        return abs(math.dist((x, y), f.nums[:2]) - f.nums[2])
+    if f.kind == "arc":
+        cx, cy, r, x1, y1, x2, y2 = f.nums
+        start = math.atan2(y1 - cy, x1 - cx)
+        if (math.atan2(y - cy, x - cx) - start) % (2 * math.pi) <= _sweep(f):
+            return abs(math.dist((x, y), (cx, cy)) - r)
+        return min(math.dist((x, y), (x1, y1)), math.dist((x, y), (x2, y2)))
+    return math.inf
