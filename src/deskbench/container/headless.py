@@ -1,6 +1,7 @@
 """Runs commands in the app with no window, to build start files and goals. Inside the container only."""
 
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -73,7 +74,12 @@ class Headless:
         for step in steps:
             if step["cmd"] == "view":  # looking changes nothing
                 continue
-            params = {k: fill(v) for k, v in step.items() if k not in ("id", "cmd")}
+            params = {k: fill(v) for k, v in step.items() if k not in ("id", "cmd", "png")}
+            if "png" in step:  # a picture travels inside the step that attaches it
+                data = base64.b64decode(step["png"])
+                params["path"] = f"/tmp/scan-{hashlib.sha256(data).hexdigest()[:8]}.png"
+                with open(params["path"], "wb") as f:
+                    f.write(data)
             r = self.tool("execute", {"command": step["cmd"], "params": params})
             if "id" in step and isinstance(r, dict):
                 names[step["id"]] = r.get("handles") or [r["handle"]]

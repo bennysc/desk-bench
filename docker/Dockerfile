@@ -30,6 +30,14 @@ COPY --from=build /opt/cadcraft /opt/cadcraft
 ENV CADCRAFT_BIN_DIR=/opt/cadcraft PYTHONUNBUFFERED=1
 WORKDIR /bench
 
+# SolidCraft as released, pinned by checksum. Its usage statistics are switched off, and the container has no network anyway.
+FROM tools AS solidcraft
+ADD --checksum=sha256:8f477fa8fbd3a3c5d46bf9e7d654323d6bd535a19412034d70fe9ee032d7d131 \
+    https://github.com/tangency-labs/solidcraft/releases/download/v0.73.0/solidcraft-0.73.0-linux-x86_64.tar.gz /tmp/app.tar.gz
+RUN mkdir -p /opt/solidcraft && tar -xzf /tmp/app.tar.gz -C /opt/solidcraft && rm /tmp/app.tar.gz && find /opt/solidcraft -maxdepth 2 | head -20
+ENV DO_NOT_TRACK=1 PYTHONUNBUFFERED=1
+WORKDIR /bench
+
 # Heavier image, only for the Windows-style and Mac-style desktop tests.
 FROM app AS desktops
 RUN apt-get update && apt-get install -y --no-install-recommends kwin-x11 plasma-desktop plasma-workspace breeze dbus-x11 xfwm4 xfce4-panel xfdesktop4 xfconf plank arc-theme \

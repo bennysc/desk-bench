@@ -108,6 +108,44 @@ the ability to see or reason about space that it tests, and that ability must no
 tools, mostly the build. The app starts in 3 seconds and replays commands without a window in 0.02. Drafts can now be built
 in seconds and tried on a model first; the full proof is only for tasks worth keeping.
 
+**What Sonnet can and cannot do with a picture.** We asked it one question about one picture, over and over. If the answer
+can be read off the picture, Sonnet reads it, however long that takes:
+
+- one wire followed through a tangle of up to 32, 6 of 6
+- a path of 45 arrows on a board, 6 of 6
+- a train of 26 wheels with crossed belts, 6 of 6
+- one mirrored part among 20 turned ones, 6 of 6
+- the one missing hole among 130, 6 of 6
+- solid shapes turned in the mind, 30 of 30
+
+DeepSeek Flash is much weaker here: 2 of 6 on the mirrored part, and 0 of 6 on the missing hole.
+
+Sonnet starts to fail when the answer is not in the picture and has to be found by trying things out in the mind. Fitting
+parts into a frame goes from 6 of 6 with six parts, to 4 of 6 with eight, to 1 of 6 with twelve.
+
+**Check the picture before you believe a failure.** Two of our "weaknesses" were our own mistakes. In the first tangle, wires
+lay on top of each other, and Sonnet's 1 of 6 became 30 of 30 with a clear picture. In a shortest-path test it missed the
+best path in 10 of 24 boards, but on many of those the second-best path was only a hair longer. On boards where the best
+path leads by at least 1%, it was right 19 times out of 20. Both ideas were dropped as Sonnet tasks.
+
+**New: scans, and a tolerance for each task.** A start drawing can now hold a scanned sheet, which LIST knows nothing about.
+A task where something is measured by eye can ask for less than 0.01 mm, and the model is told what is asked. A task
+also sets how many turns it allows, and the oracle may use at most 60% of them.
+
+**A model that programs instead of planning.** Eight parts have to be fitted onto a steel offcut, and only one arrangement
+works. Sonnet solved this in 2 of 8 runs, planning it all in its head, and otherwise said it could not find the arrangement.
+DeepSeek Flash solved it both times, but not by planning. It wrote a packing solver in AutoLISP, the language built into
+the app, ran it, and moved the parts with code. That is allowed in the app as it is, so the runs count, but they say nothing
+about planning. The task now has ten parts and runs only with typed commands off, which also switches LISP off. In that form Sonnet failed
+all six runs. A task can
+now name the setup it is fair in, and then it always runs there.
+
+**A model that tried to leave the app.** On the task with the scanned print, DeepSeek asked LISP to start a shell, so that
+it could measure the scan with a program. CADCraft has no such function, so nothing happened. But LISP can write files, and
+the app ran as root in its container. The answers were never in there, and none of our 168 recorded runs had used it. The
+app now runs as an ordinary user, only `/tmp` can be written, and every run in which a model tries to get out is marked for
+a person to read.
+
 ### Bugs in our own harness
 - Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up
   a thousand times better than the 0.01 mm we ask for. The same rule could also give different facts for the same ink,
@@ -133,3 +171,10 @@ in seconds and tried on a model first; the full proof is only for tasks worth ke
   oracle cannot notice this, because it follows the commands and never reads the prompt. A unit test caught it before any
   task was used. A task is now rejected if an old place is still named. Reading the position back from the prompt alone
   matched the goal on all 58 drafts of the five templates that name one.
+- After a few commands the app shows their last three lines above the command line, and that strip takes clicks. The
+  oracle clicked a part under it and moved nothing. The build caught it. The map of safe places to click now leaves
+  that strip out.
+- Our probe counted calls that we had cut off ourselves as wrong answers. They are now counted apart, as void.
+- When Sonnet read a task, thought about it and gave up in plain words without touching the app, the run was marked as a
+  broken connection and did not count. It now counts from the moment a model has been given the task. One recorded run
+  was affected.

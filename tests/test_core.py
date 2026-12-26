@@ -3,7 +3,7 @@ import pytest
 from deskbench.actions import BadAction, normalize_keys, parse
 from deskbench.geometry import Fact, compare, facts, merged, progress
 from deskbench.geometry import line as ln
-from deskbench.method import typed_commands
+from deskbench.method import reached_out, typed_commands
 from deskbench.runlog import diff
 from deskbench.runner import trimmed
 from deskbench.task import Stage, Task, ready, score
@@ -154,3 +154,13 @@ def test_typed_command_names_are_counted_but_answers_are_not():
     env = [prompt(0, "Command: "), prompt(1, "CIRCLE Specify radius of circle or [Diameter]:"), prompt(2, "Command: ")]
     assert [x["step"] for x in typed_commands([typed(1, "CIRCLE 0,0"), typed(2, "3")], env)] == [1]
     assert typed_commands([typed(1, "10,10"), typed(2, "D")], env) == []
+
+
+def test_leaving_the_app_is_noticed_and_ordinary_lisp_is_not() -> None:
+    def typed(text: str) -> dict:
+        return {"step": 1, "action": {"name": "type", "args": {"text": text}}}
+
+    for text in ('(startapp "sh" "-c ls")', '(setq f (open "a.txt" "w"))', "_.SHELL\n", "/tmp/start.dxf"):
+        assert reached_out([typed(text)]), text
+    for text in ("CIRCLE 0,0 5", '(ssget "X")', '(command "_.ZOOM" "_E")', "PLINE 0,0 10,0 C", "3/4"):
+        assert not reached_out([typed(text)]), text
