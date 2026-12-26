@@ -43,9 +43,10 @@ class Task:
     steps: list[Step]  # commands that reach the goal
     start: list[Step] = field(default_factory=list)
     stages: list[Stage] = field(default_factory=list)
+    begin: list[list[Any]] = field(default_factory=list)  # what the start file contains
     goal: list[list[Any]] = field(default_factory=list)
     oracle: list[Op] = field(default_factory=list)  # the same by mouse and keyboard, compiled from the steps
-    milestones: list[float] = field(default_factory=list)  # share of the goal present after each step
+    milestones: list[float] = field(default_factory=list)  # share of the work done after each step
     canary: str = CANARY
 
     @property
@@ -101,12 +102,13 @@ def score(
     `at_change` is what was in the drawing when the first change was sent.
     """
     got, goal, final = facts(entities), [Fact.of(f) for f in task.goal], task.final
+    begin = [Fact.of(f) for f in task.begin]
     if not task.stages:
-        return compare(got, goal, tolerance)
+        return compare(got, goal, tolerance, begin)
     if sent < len(task.stages) or at_change is None:
         # Judge what was asked so far. The run is reported as "never sent", not as a pass.
         asked = [Fact.of(f) for f in task.stages[sent - 1].goal] if sent else goal
-        return {**compare(got, asked, tolerance), "passed": False, "change": {"sent": sent}}
+        return {**compare(got, asked, tolerance, begin), "passed": False, "change": {"sent": sent}}
     old = [f for f in goal if all(error(f, g) > 1e-6 for g in final)]
     new = [f for f in final if all(error(f, g) > 1e-6 for g in goal)]
     before, applied, gone = facts(at_change), [], []
@@ -121,4 +123,7 @@ def score(
         applied.append(planned or any(error(want, g) <= tolerance for g in got))
     for was in old:
         gone.append(all(error(was, g) > tolerance for g in got))
-    return {**compare(got, final, tolerance), "change": {"sent": sent, "applied": all(applied), "old_gone": all(gone)}}
+    return {
+        **compare(got, final, tolerance, begin),
+        "change": {"sent": sent, "applied": all(applied), "old_gone": all(gone)},
+    }

@@ -11,8 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from .apps import cadcraft
 from .env import ROOT, ContainerEnv, Setup
-from .geometry import Fact, arc, circle, compare, facts, line, merged, polyline
+from .geometry import Fact, arc, circle, compare, facts, line, merged, polyline, progress
 from .hand import perform
 from .oracle import Oracle, compile_steps
 from .recipes import EXACT
@@ -32,9 +33,10 @@ def solve(env: ContainerEnv, task: Task) -> dict[str, Any]:
     made = env.replay([task.start, *([s] for s in every)])
     states, names, n = made["states"], made["names"], len(task.steps)
     ops = compile_steps(every, states[:-1], names[:-1], task.view)
-    goal = facts(states[n])
+    begin, goal = facts(states[0]), facts(states[n])
+    task.begin = [f.to_json() for f in begin]
     task.goal, task.oracle = [f.to_json() for f in goal], [op for o in ops[:n] for op in o]
-    task.milestones = [compare(facts(s), goal)["progress"] for s in states[: n + 1]]
+    task.milestones = [progress(facts(s), begin, goal) for s in states[: n + 1]]
     for stage in task.stages:
         here, n = n, n + len(stage.steps)
         stage.goal = [f.to_json() for f in facts(states[n])]
@@ -87,9 +89,16 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
         bad.append("ezdxf reads the saved file differently")
     bad += [f"passes when wrong: {why}" for why, f in wrong(final) if compare(merged(f), final)["passed"]]
 
+    if unseen := cadcraft.hidden([*facts(states[0]), *final], task.view):
+        bad.append(f"{len(unseen)} shapes start out of sight or under a panel, such as {unseen[0].to_json()}")
+
     # Milestones: the goal is reached by the last command, not before, and no command moves away from it.
-    if task.milestones[-1] != 1 or any(compare(facts(s), goal)["passed"] for s in states[:n]):
-        bad.append(f"the goal is not reached exactly at the last command: {task.milestones}")
+    if (
+        task.milestones[0] != 0
+        or task.milestones[-1] != 1
+        or any(compare(facts(s), goal)["passed"] for s in states[:n])
+    ):
+        bad.append(f"milestones do not run from 0 to the goal at the last command: {task.milestones}")
     if any(b < a for a, b in zip(task.milestones, task.milestones[1:], strict=False)):
         bad.append(f"a command undoes earlier progress: {task.milestones}")
     before = goal

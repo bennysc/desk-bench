@@ -27,6 +27,25 @@ class NoRoute(ValueError):
     """There is no reliable way to do this by mouse and keyboard."""
 
 
+def covered(left: float, top: float, w: int, h: int) -> bool:
+    """Whether a place in the drawing area is under the view cube or the command line."""
+    return (left > w - 180 and top < 195) or (abs(left - w / 2) < 350 and top > h - 50)
+
+
+def hidden(shapes: list[Fact], view: list[list[float]]) -> list[Fact]:
+    """Shapes that cannot be seen whole at the start, on one of the screens we check."""
+    (x0, y0), (x1, y1) = view
+    out = []
+    for f in shapes:
+        for w, h in CANVASES:
+            k = min(w / (x1 - x0), h / (y1 - y0))
+            spots = [(w / 2 + (x - (x0 + x1) / 2) * k, h / 2 - (y - (y0 + y1) / 2) * k) for x, y in points_on(f)]
+            if any(covered(a, b, w, h) or not (0 <= a <= w and 0 <= b <= h) for a, b in spots):
+                out.append(f)
+                break
+    return out
+
+
 @dataclass
 class Look:
     """What is in the drawing just before a step, so a recipe can find a safe place to click."""
@@ -47,9 +66,7 @@ class Look:
             (left, top), (ox, oy) = px(x, y), px(0, 0)
             if not (12 < left < w - 12 and 30 < top < h - 12):  # the edge, and the view name along the top
                 return False
-            if left > w - 180 and top < 195:  # view cube
-                return False
-            if abs(left - w / 2) < 350 and top > h - 50:  # command line
+            if covered(left, top, w, h):
                 return False
             if not (0 <= ox <= w and 0 <= oy <= h):
                 ox, oy = 20, h - 20  # the axes icon moves to the corner when 0,0 is out of view

@@ -26,9 +26,11 @@ def a_mm(v: float) -> str:
 
 
 def around(x0: float, y0: float, x1: float, y1: float) -> list[list[float]]:
-    """A view that leaves room around the part."""
-    m = 0.3 * max(x1 - x0, y1 - y0)
-    return [[x0 - m, y0 - m], [x1 + m, y1 + m]]
+    """A view with the whole part clear of the view cube (top right) and the command line (bottom)."""
+    w, h = x1 - x0, y1 - y0
+    tall = max(h / 0.54, w / 0.9 * 612 / 756)
+    side = max(0.05 * w, 1)
+    return [[x0 - side, y0 - 0.13 * tall], [x1 + side, y0 + 0.87 * tall]]
 
 
 def plate(rng: Random, i: int) -> Task:
@@ -185,7 +187,171 @@ def grid(rng: Random, i: int) -> Task:
     )
 
 
-PUBLIC: dict[str, Template] = {f.__name__: f for f in (plate, slot, flange, trim, adjust, grid)}
+def straggler(rng: Random, i: int) -> Task:
+    rows, cols = rng.choice([(5, 7), (6, 7), (5, 8)])
+    dx, dy, r = rng.choice([17.5, 18.5]), rng.choice([15.5, 16.5]), rng.choice([4, 4.5])
+    x0, y0 = rng.choice([11.5, 13]), rng.choice([10.5, 12])
+    inner = [(q, c) for q in range(1, rows - 1) for c in range(1, cols - 1)]
+    moved, small = rng.sample(inner, 2)
+    off = (rng.choice([-1, 1]) * rng.choice([0.9, 1.1, 1.2]), rng.choice([-1, 1]) * rng.choice([0.8, 1.0, 1.3]))
+    less = rng.choice([0.6, 0.7])
+    start: list[Step] = [{"cmd": "rectang", "p1": [0, 0], "p2": [2 * x0 + dx * (cols - 1), 2 * y0 + dy * (rows - 1)]}]
+    for q in range(rows):
+        for c in range(cols):
+            x, y = x0 + dx * c, y0 + dy * q
+            at = [x + off[0], y + off[1]] if (q, c) == moved else [x, y]
+            size = r - less if (q, c) == small else r
+            start.append({"id": f"h{q}_{c}", "cmd": "circle", "center": at, "radius": size})
+    centre = [x0 + dx * small[1], y0 + dy * small[0]]
+    return Task(
+        id=f"straggler-{i}",
+        template="straggler",
+        kind="short",
+        prompt="The holes in this plate were meant to be identical and to sit on an even grid, but two of them have a small "
+        "mistake. One is slightly off its place in the grid, and a different one is slightly too small. Find them and fix "
+        "them, so that every hole matches the others exactly. Leave everything else as it is.",
+        view=around(0, 0, start[0]["p2"][0], start[0]["p2"][1]),
+        start=start,
+        steps=[
+            {"cmd": "move", "handles": [f"@h{moved[0]}_{moved[1]}"], "delta": [-off[0], -off[1]]},
+            {"cmd": "scale", "handles": [f"@h{small[0]}_{small[1]}"], "base": centre, "factor": r / (r - less)},
+        ],
+    )
+
+
+def scatter(rng: Random, count: int, w: float, h: float, gap: float, taken: list[tuple[float, float]]) -> list[tuple[float, float]]:  # fmt: skip
+    """Places on a half-millimetre grid, all at least `gap` apart."""
+    out: list[tuple[float, float]] = []
+    while len(out) < count:
+        p = (rng.randint(20, int(2 * w) - 20) / 2, rng.randint(20, int(2 * h) - 20) / 2)
+        if all(math.dist(p, q) >= gap for q in [*taken, *out]):
+            out.append(p)
+    return out
+
+
+def match(rng: Random, i: int) -> Task:
+    w, h = rng.choice([92, 96]), rng.choice([76, 82])
+    dx, dy = w + rng.choice([17.5, 21.5]), rng.choice([-6.5, 7.5, 9.5])
+    right = scatter(rng, 9, w, h, 15, [])
+    wrong = scatter(rng, 2, w, h, 13, right)
+    sizes = [rng.choice([2.5, 3.5, 4.5]) for _ in right]
+    missing, resized = right[:3], right[3]
+    grown = sizes[3] + 1.5
+    start: list[Step] = [
+        {"cmd": "rectang", "p1": [0, 0], "p2": [w, h]},
+        {"cmd": "rectang", "p1": [dx, dy], "p2": [dx + w, dy + h]},
+        *({"id": f"l{k}", "cmd": "circle", "center": [*p], "radius": r} for k, (p, r) in enumerate(zip(right, sizes, strict=True))),
+    ]  # fmt: skip
+    for k, (p, r) in enumerate(zip(right, sizes, strict=True)):
+        if p not in missing:
+            size = grown if p == resized else r
+            start.append({"id": f"r{k}", "cmd": "circle", "center": [p[0] + dx, p[1] + dy], "radius": size})
+    start += [{"id": f"x{k}", "cmd": "circle", "center": [x + dx, y + dy], "radius": 3.5} for k, (x, y) in enumerate(wrong)]  # fmt: skip
+    return Task(
+        id=f"match-{i}",
+        template="match",
+        kind="long",
+        prompt="The right-hand plate should have exactly the same holes as the left-hand plate: the same sizes, in the same "
+        "places measured from each plate's own lower-left corner. Add the holes that are missing, remove the ones that do "
+        "not belong, and correct any that are the wrong size. Do not change the left-hand plate or either outline.",
+        view=around(0, min(0, dy), dx + w, h + max(0, dy)),
+        start=start,
+        steps=[
+            {"cmd": "copy", "handles": ["@l0", "@l1", "@l2"], "delta": [dx, dy]},
+            {
+                "cmd": "scale",
+                "handles": ["@r3"],
+                "base": [resized[0] + dx, resized[1] + dy],
+                "factor": sizes[3] / grown,
+            },
+            {"cmd": "erase", "handles": ["@x0", "@x1"]},
+        ],
+    )
+
+
+def belt(rng: Random, i: int) -> Task:
+    big, small = rng.choice([46, 52, 58]), rng.choice([22, 26, 28])
+    span, rise = rng.choice([95, 105, 115]), rng.choice([18, 24, 31])
+    shaft = rng.choice([9, 11, 12])
+    r1, r2 = big / 2, small / 2
+    far, lean = math.hypot(span, rise), math.atan2(rise, span)
+    tilt = math.acos((r1 - r2) / far)  # from the centre line to the points where the belt leaves the pulleys
+    up, down = lean + tilt, lean - tilt
+
+    def on(cx: float, cy: float, r: float, a: float) -> list[float]:
+        return [cx + r * math.cos(a), cy + r * math.sin(a)]
+
+    around_big, around_small = 2 * math.pi - 2 * tilt, 2 * tilt
+    return Task(
+        id=f"belt-{i}",
+        template="belt",
+        kind="long",
+        prompt=f"Draw the outline of a tight belt running around two pulleys. The larger pulley is {big} mm in diameter and "
+        f"centred on 0,0. The smaller one is {small} mm in diameter, with its centre {span} mm to the right and {rise} mm up. "
+        "The belt does not cross itself: it is two straight runs, each just touching both pulleys, and the arc around the "
+        "outer side of each pulley. Do not show the parts of the pulleys that are inside the belt. Also draw "
+        f"{a_mm(shaft)} diameter shaft hole at the centre of each pulley.",
+        view=around(-r1, -r1, span + r2, max(r1, rise + r2)),
+        steps=[
+            {
+                "cmd": "pline",
+                "closed": True,
+                "vertices": [
+                    {"p": on(0, 0, r1, up), "bulge": math.tan(around_big / 4)},
+                    on(0, 0, r1, down),
+                    {"p": on(span, rise, r2, down), "bulge": math.tan(around_small / 4)},
+                    on(span, rise, r2, up),
+                ],
+            },
+            {"cmd": "circle", "center": [0, 0], "radius": shaft / 2},
+            {"cmd": "circle", "center": [span, rise], "radius": shaft / 2},
+        ],
+    )
+
+
+def revisions(rng: Random, i: int) -> Task:
+    count, gap, edge = rng.choice([5, 6]), rng.choice([27.5, 32.5]), rng.choice([16, 18])
+    w, h, d = 2 * edge + gap * (count - 1), rng.choice([54, 58, 62]), rng.choice([9, 11])
+    wide, up, lower = d + rng.choice([4, 5]), rng.choice([8, 9]), rng.choice([6, 7])
+    xs = [edge + gap * k for k in range(count)]
+    holes: list[Step] = [{"id": f"h{k}", "cmd": "circle", "center": [x, h / 2], "radius": d / 2} for k, x in enumerate(xs)]  # fmt: skip
+    second, last = circle(xs[1], h / 2, d / 2), circle(xs[-1], h / 2, d / 2)
+    return Task(
+        id=f"revisions-{i}",
+        template="revisions",
+        kind="long",
+        prompt=f"Draw a {n(w)} x {h} mm plate with its lower-left corner at 0,0, and a row of {count} evenly spaced holes, each "
+        f"{d} mm in diameter, along the middle of its height. The first hole's centre is {edge} mm from the left edge and the "
+        f"last one's is {edge} mm from the right edge.",
+        view=around(0, 0, w, h),
+        steps=[{"cmd": "rectang", "p1": [0, 0], "p2": [w, h]}, *holes],
+        stages=[
+            Stage(
+                prompt=f"Make the second hole from the left {wide} mm in diameter instead. The others stay as they are.",
+                after=second.to_json(),
+                steps=[{"cmd": "scale", "handles": ["@h1"], "base": [xs[1], h / 2], "factor": wide / d}],
+            ),
+            Stage(
+                prompt=f"Now move the last hole on the right {up} mm up.",
+                after=last.to_json(),
+                steps=[{"cmd": "move", "handles": [f"@h{count - 1}"], "delta": [0, up]}],
+            ),
+            Stage(
+                prompt="Forget the bigger second hole: it goes back to the same size as the others. Keep the other change, "
+                f"and also move the first hole on the left {lower} mm down.",
+                after=last.to_json(),
+                steps=[
+                    {"cmd": "scale", "handles": ["@h1"], "base": [xs[1], h / 2], "factor": d / wide},
+                    {"cmd": "move", "handles": ["@h0"], "delta": [0, -lower]},
+                ],
+            ),
+        ],
+    )
+
+
+PUBLIC: dict[str, Template] = {
+    f.__name__: f for f in (plate, slot, flange, trim, adjust, grid, straggler, match, belt, revisions)
+}
 
 
 def make(template: Template, seed: int, i: int) -> Task:

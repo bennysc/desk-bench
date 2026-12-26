@@ -1,7 +1,7 @@
 import pytest
 
 from deskbench.actions import BadAction, normalize_keys, parse
-from deskbench.geometry import compare, facts, merged
+from deskbench.geometry import Fact, compare, facts, merged, progress
 from deskbench.geometry import line as ln
 from deskbench.method import typed_commands
 from deskbench.runlog import diff
@@ -65,6 +65,17 @@ def test_copies_and_corners_are_not_merged_away():
     assert len(merged([ln(0, 0, 10, 0), ln(0, 0, 10, 0)])) == 2
     assert len(merged([ln(0, 0, 10, 0), ln(5, 0, 15, 0)])) == 2
     assert len(merged([ln(0, 0, 10, 0), ln(10, 0, 10, 5)])) == 2
+
+
+def test_progress_counts_only_the_work_asked_for():
+    keep, stray, new = Fact("circle", (0, 0, 9)), Fact("circle", (50, 0, 3)), Fact("circle", (90, 0, 3))
+    begin, goal = [keep, stray], [keep, new]
+    assert progress(begin, begin, goal) == 0
+    assert progress([keep], begin, goal) == 0.5  # removed the stray one
+    assert progress([keep, stray, new], begin, goal) == 0.5  # added the new one
+    assert progress(goal, begin, goal) == 1
+    assert progress([], [], goal) == 0
+    assert compare([stray, new], goal, begin=begin)["passed"] is False  # breaking what was right still fails
 
 
 def changed_task() -> Task:

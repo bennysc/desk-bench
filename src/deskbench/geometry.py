@@ -154,15 +154,37 @@ def error(a: Fact, b: Fact) -> float:
     return off
 
 
-def compare(got: list[Fact], want: list[Fact], tolerance: float = TOLERANCE) -> dict[str, Any]:
-    """Outcome (is it right?), progress (how much of it?) and accuracy (how far off are the misses?)."""
-    left, missing = list(got), []
-    for f in want:
+def progress(got: list[Fact], begin: list[Fact], want: list[Fact], tolerance: float = TOLERANCE) -> float:
+    """Share of the work that is done: shapes to add that are there, and shapes to remove that are gone.
+
+    The start scores 0 and the goal 1. Shapes that were right from the beginning earn nothing.
+    """
+    add, remove = _unmatched(want, begin, tolerance), _unmatched(begin, want, tolerance)
+    kept = _unmatched(want, add, tolerance)
+    spare = _unmatched(got, kept, tolerance)  # what the agent has beyond the shapes that should not change
+    todo = len(_unmatched(add, spare, tolerance))
+    left = len(remove) - len(_unmatched(remove, spare, tolerance))
+    total = len(add) + len(remove)
+    return round(1 - (todo + left) / total, 3) if total else 1.0
+
+
+def _unmatched(these: list[Fact], those: list[Fact], tolerance: float) -> list[Fact]:
+    """What is in the first list and not in the second, counting repeats."""
+    left, out = list(those), []
+    for f in these:
         best = min(left, key=lambda g: error(f, g), default=None)
         if best is not None and error(f, best) <= tolerance:
             left.remove(best)
         else:
-            missing.append(f)
+            out.append(f)
+    return out
+
+
+def compare(
+    got: list[Fact], want: list[Fact], tolerance: float = TOLERANCE, begin: list[Fact] | None = None
+) -> dict[str, Any]:
+    """Outcome (is it right?), progress (how much of it?) and accuracy (how far off are the misses?)."""
+    missing, left = _unmatched(want, got, tolerance), _unmatched(got, want, tolerance)
     misses, spare = [], list(left)
     for f in missing:
         near = min(spare, key=lambda g: error(f, g), default=None)
@@ -174,7 +196,7 @@ def compare(got: list[Fact], want: list[Fact], tolerance: float = TOLERANCE) -> 
     return {
         "passed": not missing and not left,
         "facts": f"{len(want) - len(missing)}/{len(want)}",
-        "progress": round((len(want) - len(missing)) / len(want), 3) if want else 1.0,
+        "progress": progress(got, begin or [], want, tolerance),
         "unexpected": len(left),
         "misses": misses,
         "extra": [f.to_json() for f in left],
