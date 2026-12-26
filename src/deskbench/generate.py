@@ -30,7 +30,11 @@ def draft(env: ContainerEnv, template: str, seed: int, i: int, requests: int, mo
     rng = Random(f"vary:{seed}:{template}:{i}")
     task = make(PUBLIC[template], seed, i)
     task.id = f"{template}-s{seed}-{i:05}"
-    task.mode = rng.choice(MODES[mode])
+    picked = rng.choice(MODES[mode])
+    task.mode = task.mode or picked  # some tasks are only fair in one setup
+    if task.app != "cadcraft":
+        # Moving, zooming and extra requests are only written for flat drawings. The template's own numbers still vary.
+        still, requests = True, 0
     if not still:
         drawn = [f for s in solve(env, task)["states"] for f in facts(s)]
         if rng.random() < 0.5 or not sheet(task, rng, drawn):
@@ -55,18 +59,20 @@ def generate(
     taken = public_tasks()  # a benchmark task must never turn up in training
     kept: list[Task] = []
     why: Counter[str] = Counter()
+    apps = {n: make(PUBLIC[n], seed, 1).app for n in names}
     jobs = [(n, i) for n in names for i in range(1, count + 1)]
 
     def one(batch: list[tuple[str, int]]) -> list[tuple[Task | None, str]]:
         done: list[tuple[Task | None, str]] = []
-        with ContainerEnv() as env:
-            for name, i in batch:
-                try:
-                    task = draft(env, name, seed, i, requests, mode, still)
-                    bad, _ = check_headless(env, task)
-                except Exception as ex:
-                    bad = [f"{type(ex).__name__}: {str(ex)[:160]}"]
-                done.append((None, f"{name}: {bad[0]}") if bad else (task, ""))
+        for app in sorted({apps[name] for name, _ in batch}):
+            with ContainerEnv(app=app) as env:
+                for name, i in [b for b in batch if apps[b[0]] == app]:
+                    try:
+                        task = draft(env, name, seed, i, requests, mode, still)
+                        bad, _ = check_headless(env, task)
+                    except Exception as ex:
+                        bad = [f"{type(ex).__name__}: {str(ex)[:160]}"]
+                    done.append((None, f"{name}: {bad[0]}") if bad else (task, ""))
         return done
 
     with ThreadPoolExecutor(parallel) as pool:

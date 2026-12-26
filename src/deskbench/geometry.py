@@ -27,7 +27,7 @@ class Fact:
     In 3D, where a plane or cylinder counts once per body however many faces it is cut into:
     solid: cube root of its volume, centre x y z. plane: normal, distance from 0,0,0. cylinder: axis, where the axis
     passes 0,0,0, radius. Both end with the square root of the area and the centre of the face. The roots make every
-    number a length, so one tolerance fits all.
+    number a length, so one tolerance fits all. face: any other surface, as the square root of its area and its centre.
     """
 
     kind: str
@@ -45,7 +45,7 @@ class Fact:
     def moved(self, dx: float, dy: float) -> Fact:
         """The same shape shifted. Not every number is a position, such as a radius or a text height."""
         fixed = {"circle": (2,), "arc": (2,), "text": (2, 3), "mtext": (2, 3), "dim": (0,), "image": (2, 3, 4, 5),
-                 "solid": (0,), "plane": range(5), "cylinder": range(8)}.get(self.kind, ())  # fmt: skip
+                 "solid": (0,), "face": (0,), "plane": range(5), "cylinder": range(8)}.get(self.kind, ())  # fmt: skip
         pos = [i for i in range(len(self.nums)) if i not in fixed]
         nums = list(self.nums)
         for k, i in enumerate(pos):
@@ -187,6 +187,8 @@ def facts(entities: list[dict[str, Any]]) -> list[Fact]:
             out.append(Fact("image", (g["insert"]["x"], g["insert"]["y"], *edges), g["path"].rsplit("/", 1)[-1]))
         elif g["type"] == "solid":
             out.append(Fact("solid", (math.cbrt(g["volume"]), *g["mid"])))
+        elif g["type"].startswith("other "):  # a cone or a fillet: its size, its middle and its kind say enough
+            out.append(Fact("face", (math.sqrt(g["area"]), *g["mid"]), g["type"][6:]))
         elif g["type"] in ("plane", "cylinder"):
             out.append(Fact(g["type"], (*g["shape"], math.sqrt(g["area"]), *g["mid"])))
         else:

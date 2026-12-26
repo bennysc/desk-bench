@@ -112,12 +112,19 @@ def puzzle(rng: Random, block: tuple[int, int, int], loose: int, least: int) -> 
 def body(name: str, cells: Iterable[Cell], unit: float, at: Iterable[float], color: str) -> list[Step]:
     """A solid made of cubes, as a plain body without a history. `at` is where cell 0,0,0 has its corner."""
     x0, y0, z0 = at
-    left = sorted(cells)
+    left, done = sorted(cells), set[Cell]()
     steps: list[Step] = []
     while left:
-        x, y, z = left[0]
+        # The next bar must touch what is there. A block that touches nothing would become a body of its own.
+        x, y, z = next(
+            c for c in left if not done or any(tuple(p + q for p, q in zip(c, s, strict=True)) in done for s in SIDES)
+        )
+        while (x - 1, y, z) in left:
+            x -= 1
         n = next(n for n in range(1, 99) if (x + n, y, z) not in left)
-        left = [c for c in left if not (c[1:] == (y, z) and x <= c[0] < x + n)]
+        bar = {(x + k, y, z) for k in range(n)}
+        left = [c for c in left if c not in bar]
+        done |= bar
         corner = [x0 + x * unit, y0 + y * unit, z0 + z * unit]
         how = {"operation": "join", "targets": [name]} if steps else {"operation": "new", "body_name": name}
         steps.append({"cmd": "solid.box", "corner": corner, "length": n * unit, "width": unit, "height": unit, **how})
@@ -125,15 +132,34 @@ def body(name: str, cells: Iterable[Cell], unit: float, at: Iterable[float], col
     return [*steps, {"cmd": "body.remove_history", "body": name}, look]
 
 
+# Blocks of 4 x 4 x 3 with eight loose parts that fit in one way only. Hardly any random cut is like that, so these were
+# searched for. The second number is how many tries a careful solver needs, one that always fills the cell with the fewest
+# choices. With six loose parts it needs 100 to 200 tries, and then Sonnet solved every one.
+FOUND = [(536179547, 3856), (476086365, 3648), (661420424, 2664), (676872845, 2554), (284864021, 2397),
+         (789659652, 2349), (948380188, 2310), (773032206, 2022)]  # fmt: skip
+
+
+def found(seed: int) -> tuple[list[Shape], list[Shape]]:
+    rng = Random(seed)
+    parts = split(rng, [(x, y, z) for x in range(4) for y in range(4) for z in range(3)], 4, 5)
+    assert parts
+    rng.shuffle(parts)
+    return parts[8:], parts[:8]
+
+
 COLORS = ["#d9822b", "#3b7dd8", "#4fa35a", "#b0509e", "#c9b037", "#4aa8a8", "#c0504d", "#7a6fd0"]
 
 
 def stack(rng: Random, i: int) -> Task:
     """Finish a half-stacked load: turn and place the loose castings so that everything becomes one block."""
-    unit, block, loose = 20.0, (4, 3, 3), 6
-    fixed, parts = puzzle(rng, block, loose, 150)
+    unit, block, loose = 20.0, (4, 4, 3), 8
+    if i <= len(FOUND):
+        fixed, parts = found(FOUND[i - 1][0])
+    else:  # for training there must be as many as anyone wants, so smaller ones that are quick to find
+        block, loose = (4, 3, 3), 6
+        fixed, parts = puzzle(rng, block, loose, 100)
     start: list[Step] = [
-        {"cmd": "solid.box", "corner": [0, 0, -10], "length": 80, "width": 60, "height": 10, "operation": "new",
+        {"cmd": "solid.box", "corner": [0, 0, -10], "length": block[0] * unit, "width": block[1] * unit, "height": 10, "operation": "new",
          "body_name": "Pallet"},
         {"cmd": "body.remove_history", "body": "Pallet"},
         {"cmd": "appearance.assign", "bodies": ["Pallet"], "color": "#b08a5b"},
@@ -145,7 +171,7 @@ def stack(rng: Random, i: int) -> Task:
     for k, cells in enumerate(parts):
         name, goal = f"Part {'ABCDEFGH'[k]}", home(cells)
         lies = rng.choice([w for w in ways(goal) if w != goal] or [goal])
-        at = (160 + 120 * (k % 3), 120 - 120 * (k // 3), 0)
+        at = (160 + 120 * (k % 4), 140 - 120 * (k // 4), 0)
         start += body(name, lies, unit, at, COLORS[k])
         corners.append(f"{name} at {at[0]},{at[1]},{at[2]}")
         turns, angles = next((m, a) for m, a in TURNS.items() if turned(lies, m) == goal)
@@ -174,8 +200,8 @@ def stack(rng: Random, i: int) -> Task:
             f"into place. The box around each loose casting now has its lowest corner here: {'; '.join(corners)}. "
             f"Leave the grey castings and the pallet as they are."
         ),
-        view={"yaw": 0.6, "pitch": 0.75, "target": [260, 100, 30], "distance": 640},
-        start=start, steps=steps, max_steps=120,
+        view={"yaw": 0.6, "pitch": 0.75, "target": [310, 110, 20], "distance": 740},
+        start=start, steps=steps, max_steps=150,
     )  # fmt: skip
 
 

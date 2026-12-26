@@ -1,11 +1,14 @@
 """The same server as env_server, for SolidCraft: its own way to start, to be still, to be read and to be measured."""
 
+import base64
+import hashlib
 import json
 import os
 import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 from typing import Any
 
@@ -132,40 +135,88 @@ def merged(faces: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"type": g["type"], "shape": g["shape"], "area": g["area"], "mid": [s / g["area"] for s in g["sum"]]} for g in groups.values()]  # fmt: skip
 
 
+MEASURE = {"command": "inspect.measure", "params": {}}
+
+
+def read_body(body: dict[str, Any], faces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One body as what the grader compares: its volume and place, and its surfaces."""
+    name, box = body["name"], body["bbox"]
+    solid = {"type": "solid", "volume": body["volume_mm3"], "mid": body["center_of_mass"]}
+    solid["box"] = [[round(x, 6) for x in box[end]] for end in ("min", "max")]
+    return [
+        {"handle": name, "geometry": solid},
+        *({"handle": f"{name}/{i}", "geometry": g} for i, g in enumerate(merged(faces))),
+    ]
+
+
+def as_command(step: dict[str, Any]) -> dict[str, Any]:
+    """A step as the app wants it. A picture in it becomes a file. Places to click are for the oracle only."""
+    params = {k: v for k, v in step.items() if k not in ("cmd", "png", "spots")}
+    if "png" in step:
+        data = base64.b64decode(step["png"])
+        params["path"] = f"/tmp/scan-{hashlib.sha256(data).hexdigest()[:8]}.png"
+        with open(params["path"], "wb") as f:
+            f.write(data)
+    return {"command": step["cmd"], "params": params}
+
+
+def headless(commands: list[dict[str, Any]], start: str | None = None, save: str | None = None) -> list[Any]:
+    """Run commands with the app's own tool for that, in a process without a window. Returns what each one answered."""
+    run = (
+        [APP + "-cli", "run", "-", "--results"]
+        + (["--in", start] if start else [])
+        + (["--save", save] if save else [])
+    )
+    r = subprocess.run(run, input=json.dumps({"commands": commands}), capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        raise RuntimeError(f"the headless run failed: {(r.stderr or r.stdout)[-600:]}")
+    answers: list[Any] = json.loads(r.stdout)
+    return answers
+
+
 class SolidServer(env_server.Server):
     def __init__(self) -> None:
         super().__init__()
         self.built: dict[str, str] = {}
 
     def replay(self, parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
-        """Run commands in a new design and read it after each part. The names are those of its bodies."""
-        if not self.e:
-            self.start([1920, 1080], 1)
-        self.open(parts[0])
-        states, names = [], []
-        for k, part in enumerate(parts):
-            if k:
-                self.run(part)
-            states.append(self.entities())
-            names.append([b["name"] for b in self.e.call("document.inspect", {"timeline": False})["bodies"]])
-        return {"states": states, "names": names, "design": self.e.call("document.export")["text"]}
+        """Run commands on a new design and read it after each part, all without a window. The names are of its bodies."""
+        start = self.build(parts[0])
 
-    def open(self, start: list[dict[str, Any]]) -> None:
-        """A new design with the start parts, opened as a file. Building them takes seconds, so each is built once."""
+        def tour(reads: list[list[dict[str, Any]]]) -> list[list[Any]]:
+            """Do every part and ask these questions after each. The answers, one list per part."""
+            script, at = [], []
+            for part, read in zip([[], *parts[1:]], reads, strict=True):
+                script += [as_command(s) for s in part]
+                at.append((len(script), len(script) + len(read)))
+                script += read
+            answers = headless(script, start)
+            return [answers[a:b] for a, b in at]
+
+        bodies = [answer[0]["bodies"] for answer in tour([[MEASURE]] * len(parts))]
+        asks = [[{"command": "model.faces", "params": {"body": b["name"]}} for b in now] for now in bodies]
+        faces = tour(asks)
+        states = [
+            [e for b, f in zip(now, found, strict=True) for e in read_body(b, f["faces"])]
+            for now, found in zip(bodies, faces, strict=True)
+        ]
+        return {"states": states, "names": [[b["name"] for b in now] for now in bodies]}
+
+    def build(self, start: list[dict[str, Any]]) -> str:
+        """The start design as a file. Each is built once."""
         key = json.dumps(start)
         if key not in self.built:
-            self.e.ex("file.new")
-            self.run(start)
-            self.built[key] = self.e.call("document.export")["text"]
-        self.e.call("document.import", {"text": self.built[key], "name": "Part"})
+            path = f"/tmp/start-{len(self.built) + 1}.sc"
+            headless([as_command(s) for s in start], None, path)
+            self.built[key] = path
+        return self.built[key]
 
-    def run(self, steps: list[dict[str, Any]]) -> None:
-        for step in steps:
-            params = {k: v for k, v in step.items() if k != "cmd"}
-            if step["cmd"] == "camera":
-                self.e.call("ui.camera", params)
-            else:
-                self.e.ex(step["cmd"], params)
+    def open(self, start: list[dict[str, Any]]) -> None:
+        # A file that is already open is only shown again, with whatever was done to it. So clear the tab and open a new copy.
+        self.e.ex("file.new")
+        folder = tempfile.mkdtemp(dir="/tmp")
+        shutil.copy(self.build(start), f"{folder}/Part.sc")
+        self.e.ex("doc.open", {"path": f"{folder}/Part.sc"})
 
     def start(self, size: list[int], scale: float, fill: bool = True) -> None:
         self.e = SolidEnv((size[0], size[1]), scale, fill)
@@ -195,12 +246,7 @@ class SolidServer(env_server.Server):
     def entities(self) -> list[dict[str, Any]]:
         out = []
         for body in self.e.call("document.inspect", {"timeline": False, "measure": True})["bodies"]:
-            name = body["name"]
-            box = [[round(x, 6) for x in corner] for corner in (body["bbox"]["min"], body["bbox"]["max"])]
-            geometry = {"type": "solid", "volume": body["volume_mm3"], "mid": body["center_of_mass"], "box": box}
-            out.append({"handle": name, "geometry": geometry})
-            faces = self.e.ex("model.faces", {"body": name})["faces"]
-            out += [{"handle": f"{name}/{i}", "geometry": g} for i, g in enumerate(merged(faces))]
+            out += read_body(body, self.e.ex("model.faces", {"body": body["name"]})["faces"])
         return out
 
     def flat_entities(self) -> list[dict[str, Any]]:

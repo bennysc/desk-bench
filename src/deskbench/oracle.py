@@ -7,6 +7,7 @@ Unlike a model it may look up where a button or a point of the drawing is on scr
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from .actions import CoordSpace
@@ -34,6 +35,20 @@ def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
     if op[0] == "at":
         x, y = env.call("pixel", x=op[1], y=op[2])
         return "click", {"x": x, "y": y}
+    if op[0] == "on":  # a place in a 3D design
+        x, y = env.call("spot", world=op[1])
+        return "click", {"x": x, "y": y}
+    if op[0] == "clear":  # the place among these that is best clear of a hole and of the box with its size beside it
+        hx, hy = env.call("spot", world=op[1])
+        spots = [env.call("spot", world=p) for p in op[2]]
+        free = [(x, y) for x, y in spots if not (-15 < x - hx < 170 and abs(y - hy) < 45)]
+        x, y = max(free or spots, key=lambda s: math.dist(s, (hx, hy)))
+        return "click", {"x": x, "y": y}
+    if op[0] == "end":  # scroll a panel to its end, which does not depend on how far a notch goes
+        x, y = env.call("button", label=op[1])
+        return "scroll", {"x": x, "y": y, "direction": op[2], "amount": 20}
+    if op[0] == "type":
+        return "type", {"text": op[1]}
     if op[0] == "say":
         return "type", {"text": op[1] + "\n"}
     if op[0] == "key":

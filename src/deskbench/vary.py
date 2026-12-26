@@ -45,6 +45,8 @@ def _shifted(step: Step, dx: float, dy: float) -> Step:
 def movable(task: Task) -> bool:
     """Only if the prompts name no place at all, or a single anchor at 0,0 that can be rewritten."""
     text = " ".join([task.prompt, *(s.prompt for s in task.stages)])
+    if task.app != "cadcraft":
+        return False
     if re.search(r"\b(origin|axis|axes|coordinate|x ?=|y ?=)", text, re.I) or "@circle:" in str(task):
         return False
     places = PLACE.findall(text)

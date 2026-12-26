@@ -106,7 +106,35 @@ def do_move(s: Step, look: Look) -> list[Op]:
     return [ESC, ["tool", f"row:{body}"], ["tool", "button:solid.move"], *fields]
 
 
-RECIPES: dict[str, Callable[[Step, Look], list[Op]]] = {"solid.move": do_move}
+DRILL = ("drilled", 118)
+SIDES = {(1, 0, 0): "x", (-1, 0, 0): "-x", (0, 1, 0): "y", (0, -1, 0): "-y", (0, 0, 1): "z", (0, 0, -1): "-z"}
+
+
+def do_hole(s: Step, look: Look) -> list[Op]:
+    """A blind hole, straight into a flat side that faces along an axis, placed by its distances from two edges.
+
+    The step names a point on each edge. Both must be on the outline as seen from that side.
+    """
+    only(s, "position", "direction", "references", "diameter", "depth", "tip_angle", "type", "spots")
+    if (s.get("type"), s.get("tip_angle")) != DRILL:
+        raise NoRoute("the dialog drills with the usual pointed bit")
+    side = SIDES.get(tuple(-round(a) for a in s["direction"]))
+    if not side:
+        raise NoRoute("only sides that face along an axis have a recipe")
+    one, two = s["references"]
+    # More places on the two edges, for when one is covered on a small screen.
+    first, second = s.get("spots") or ([one["edge"]], [two["edge"]])
+    return [
+        ESC, ["tool", "axis_view:home"], ["tool", f"axis_view:{side}"], ["tool", "button:solid.hole"],
+        ["on", s["position"]], ["end", "dialog:card", "up"], ["tool", "dialog:Reference 1"], ["clear", s["position"], first], ["clear", s["position"], second],
+        ["type", f"{v(one['distance'])}\t{v(two['distance'])}\t"],
+        ["end", "dialog:card", "down"],
+        ["tool", "dialog:Depth"], ["key", "ctrl+a"], ["type", f"{v(s['depth'])}\t{v(s['diameter'])}\t"],
+        ["tool", "dialog:ok"],
+    ]  # fmt: skip
+
+
+RECIPES: dict[str, Callable[[Step, Look], list[Op]]] = {"solid.move": do_move, "solid.hole": do_hole}
 
 
 def recipe(step: Step, look: Look) -> list[Op]:
@@ -132,19 +160,45 @@ CASE_VIEW = {"yaw": 0.6, "pitch": 0.6, "target": [30, 20, 10], "distance": 220}
 def cases(cmd: str, rng: Random) -> list[list[Step]]:
     """Start steps, then the step under test, with random values."""
 
+    out: list[list[Step]]
+
     def r(low: int = -40, high: int = 40) -> float:
         return rng.randint(low * 4, high * 4) / 4
 
     def box(name: str, at: list[float], size: list[float], **more: Any) -> Step:
         return {"cmd": "solid.box", "corner": at, "length": size[0], "width": size[1], "height": size[2], **more}
 
+    if cmd == "solid.hole":
+        block = box("A", [0, 0, 0], [100, 60, 40], operation="new", body_name="A")
+        size, out = (100, 60, 40), []
+        for k, sign in product(range(3), (1, -1)):
+            i, j = [a for a in range(3) if a != k]
+            at = [float(rng.randint(8, n - 8)) for n in size]
+            at[k] = size[k] if sign > 0 else 0
+            edges = []
+            for a, b in ((i, j), (j, i)):  # the edge where a is 0, seen at a place well away from the corners
+                edge = [0.0, 0.0, 0.0]
+                edge[k], edge[b] = at[k], size[b] * 0.7
+                edges.append({"edge": edge, "distance": at[a]})
+            into = [0, 0, 0]
+            into[k] = -sign
+            hole = {
+                "cmd": cmd,
+                "position": at,
+                "direction": into,
+                "references": edges,
+                "type": "drilled",
+                "tip_angle": 118,
+            }
+            out.append([block, {**hole, "diameter": rng.choice((4, 6.5, 9)), "depth": rng.randint(5, 25)}])
+        return out
     ell = [
         box("A", [0, 0, 0], [30, 10, 10], operation="new", body_name="A"),
         box("A", [0, 10, 0], [10, 10, 25], operation="join", targets=["A"]),
         box("B", [50, 0, 0], [10, 20, 30], operation="new", body_name="B"),
     ]
     middle = [15, 10, 12.5]
-    out: list[list[Step]] = [[*ell, {"cmd": cmd, "bodies": ["A"], "translate": [r(), r(), r()]}]]
+    out = [[*ell, {"cmd": cmd, "bodies": ["A"], "translate": [r(), r(), r()]}]]
     for axis in ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 1]):
         angle = 180 if axis == [1, 1, 0] else 120 if axis == [1, -1, 1] else rng.choice((90, 180, 270))
         step = {"cmd": cmd, "bodies": ["A"], "translate": [r(), r(), r()], "axis": axis, "angle": angle}
