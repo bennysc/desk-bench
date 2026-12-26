@@ -47,6 +47,12 @@ def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
     if op[0] == "pull":  # a wire from one plug to another
         (x1, y1), (x2, y2) = (env.call("spot", **plug) for plug in op[1:])
         return "drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2}
+    if op[0] == "layer":  # its name in the list of layers
+        x, y = env.call("spot", layer=op[1])
+        return "click", {"x": x, "y": y}
+    if op[0] == "cell":  # of a table
+        x, y = env.call("spot", cell=op[1:])
+        return "click", {"x": x, "y": y}
     if op[0] == "node":
         x, y = env.call("spot", node=op[1])
         return "click", {"x": x, "y": y}

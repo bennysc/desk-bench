@@ -29,6 +29,9 @@ class Fact:
     passes 0,0,0, radius. Both end with the square root of the area and the centre of the face. The roots make every
     number a length, so one tolerance fits all. face: any other surface, as the square root of its area and its centre.
 
+    value: the row of a table, with its layer, field and value as the note. layer: how many shapes it has and how far
+    they reach, with its name as the note.
+
     picture: the mean and the spread of each field of an output, from 0 to 255, with the output's name as the note.
     """
 
@@ -198,6 +201,10 @@ def facts(entities: list[dict[str, Any]]) -> list[Fact]:
             out.append(Fact("solid", (math.cbrt(g["volume"]), *g["mid"])))
         elif g["type"].startswith("other "):  # a cone or a fillet: its size, its middle and its kind say enough
             out.append(Fact("face", (math.sqrt(g["area"]), *g["mid"]), g["type"][6:]))
+        elif g["type"] == "value":
+            out.append(Fact("value", (g["row"],), g["value"]))
+        elif g["type"] == "layer":
+            out.append(Fact("layer", tuple(g["nums"]), e["handle"]))
         elif g["type"] == "picture":
             out.append(Fact("picture", tuple(g["fields"]), e["handle"]))
         elif g["type"] in ("plane", "cylinder"):

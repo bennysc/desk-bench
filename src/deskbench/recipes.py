@@ -38,7 +38,9 @@ def check_case(
     got, want = env.flat_entities(), made["states"][2]
     r = compare(facts(got), facts(want), EXACT)
     if not r["passed"]:
-        bad.append(f"different result: {str(r['misses'][:2])[:300]} extra {str(r['extra'][:2])[:200]}")
+        bad.append(
+            f"different result, {len(r['misses'])} missing: {str(r['misses'][:2])[:300]} extra {str(r['extra'][:2])[:200]}"
+        )
     elif len(got) != len(want):
         bad.append(f"{len(got)} objects instead of {len(want)}")
     return bad

@@ -15,7 +15,7 @@ from . import method
 from .actions import TOOLS, BadAction, CoordSpace, parse
 from .apps import module
 from .clis import Cli, play
-from .env import ROOT, ContainerEnv, EnvError, Setup
+from .env import NO_COMMAND_LINE, ROOT, ContainerEnv, EnvError, Setup
 from .geometry import facts
 from .models import Model, ProviderError, chat
 from .oracle import Scripted
@@ -149,7 +149,8 @@ def run_task(
             desk.reward.step(entities, res["requests_sent"])
             res["reward"] = desk.reward.finish(res["grade"]["passed"] and res["end"] in VALID_ENDS)
             actions = read_jsonl(log.path / "agent.jsonl")
-            res["typed_commands"] = method.typed_commands(actions, read_jsonl(log.path / "env.jsonl"))
+            env_log = read_jsonl(log.path / "env.jsonl")
+            res["typed_commands"] = [] if task.app in NO_COMMAND_LINE else method.typed_commands(actions, env_log)
             res["reached_out"] = method.reached_out(actions)
     except EnvError as ex:
         res.update(end="app_exited" if ex.app_dead else "harness_error", error=str(ex)[:1500])

@@ -46,6 +46,15 @@ RUN mkdir -p /opt/materialcraft && tar -xzf /tmp/app.tar.gz -C /opt/materialcraf
 ENV DO_NOT_TRACK=1 PYTHONUNBUFFERED=1
 WORKDIR /bench
 
+# RustGIS as released, pinned by checksum.
+FROM tools AS rustgis
+ADD --checksum=sha256:2dca1dfc857b5eb3725e591ebb9f4ed2a8a78a1860b0e752051868fc1d065723 \
+    https://github.com/opengeos/RustGIS/releases/download/v0.12.0/RustGIS-0.12.0-linux-x86_64.tar.gz /tmp/app.tar.gz
+RUN mkdir -p /opt/rustgis && tar -xzf /tmp/app.tar.gz -C /opt/rustgis && F=$(find /opt/rustgis -name rustgis-cli) && D=$(dirname $F) \
+    && { [ "$D" = /opt/rustgis ] || mv $D/* /opt/rustgis/; } && rm /tmp/app.tar.gz && ls /opt/rustgis
+ENV PYTHONUNBUFFERED=1
+WORKDIR /bench
+
 # QCAD's open-source edition, built from source because its downloads carry add-ons on a trial licence. 3.33.1 is the last
 # version whose script bindings are all in this repository.
 FROM ubuntu:24.04 AS qcad-build
