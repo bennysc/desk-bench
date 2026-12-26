@@ -22,7 +22,7 @@ from .templates import around
 POINTS = {"p1", "p2", "p3", "center", "base", "side", "pick", "at"}
 LISTS = {"points", "vertices"}
 FIXED = {"id", "cmd", "radius", "closed", "handles", "handle", "h1", "h2", "delta", "angle", "factor", "erase", "distance",
-         "d1", "d2", "rows", "cols", "rowSpacing", "colSpacing", "count", "associative", "height", "text", "rotation"}  # fmt: skip
+         "d1", "d2", "rows", "cols", "rowSpacing", "colSpacing", "count", "associative", "height", "text", "rotation", "png", "width"}  # fmt: skip
 NUMBER = r"-?\d+(?:\.\d+)?"
 PLACE = re.compile(rf"(?<![\d.,]){NUMBER},\s?{NUMBER}(?![\d])")
 ORIGIN = re.compile(r"(?<![\d.,-])0,0(?!\d|\.\d)")  # also at the end of a sentence

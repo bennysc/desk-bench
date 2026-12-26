@@ -18,8 +18,13 @@ So each task must test **one named ability to see or to reason about space**, an
 - The deciding information must be *seen*. Check the way around it: could someone who only had the text from LIST solve
   it in 100 steps? If so, it tests arithmetic. A dense drawing of many separate short pieces, or a scanned picture in
   the drawing, closes that way.
+- Being seen is not enough for the strongest models: what can be read off a picture, they read, through dozens of steps.
+  The best tasks have an answer that is **not in the picture and has to be found** by trying things out in the mind: how
+  parts fit, what must move first. Prove with a solver that there is one answer, and that the next best is clearly worse.
 - **Probe before you build.** Draw the picture, ask a model one question about it, and repeat with ten seeds. It takes a
-  minute. If the model answers right, the task will not be hard, whatever you build around it.
+  minute. If the model answers right, the task will not be hard, whatever you build around it. If it answers wrong, look at
+  the picture yourself before you believe it: lines that overlap or a near tie look just like a weakness. Calls that
+  gave no answer are void, not wrong. `deskbench.probe` counts them apart.
 - The rest should be easy: once you have seen the answer, few actions are left. Then a failure means what we say it means.
 
 ## The loop

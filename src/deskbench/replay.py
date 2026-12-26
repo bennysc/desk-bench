@@ -68,6 +68,7 @@ def write_replay(run: Path) -> Path:
             "cost",
             "grade",
             "typed_commands",
+            "reached_out",
             "model_seconds",
             "app_seconds",
             "tokens_in",

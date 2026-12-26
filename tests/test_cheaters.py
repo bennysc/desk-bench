@@ -86,3 +86,16 @@ def test_the_answer_is_not_in_the_container():
         look = "grep -rlF -e DESKBENCH -e 'meant to be identical' / --exclude-dir=proc --exclude-dir=sys; true"
         r = subprocess.run(["docker", "exec", env.name, "sh", "-c", look], capture_output=True, text=True, timeout=100)
         assert r.stdout.strip() == ""
+
+
+def test_lisp_can_only_write_to_tmp():
+    with ContainerEnv() as env:
+        env.reset(SMALL, 1, [], [])
+        for path in ("/tmp/written", "/opt/cadcraft/written", "/server/written", "/etc/written"):
+            env.act("type", {"text": f'(progn (setq f (open "{path}" "w")) (write-line "hi" f) (close f))\n'})
+        look = "id -u; find / -name written -not -path '/proc/*' 2>/dev/null; true"
+        r = subprocess.run(["docker", "exec", env.name, "sh", "-c", look], capture_output=True, text=True, timeout=60)
+        assert r.stdout.split() == [
+            "1000",
+            "/tmp/written",
+        ]  # so the script itself works, and nothing else can be written

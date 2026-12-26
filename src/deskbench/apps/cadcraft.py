@@ -29,9 +29,9 @@ class NoRoute(ValueError):
     """There is no reliable way to do this by mouse and keyboard."""
 
 
-def covered(left: float, top: float, w: int, h: int) -> bool:
-    """Whether a place in the drawing area is under the view cube or the command line."""
-    return (left > w - 180 and top < 195) or (abs(left - w / 2) < 350 and top > h - 50)
+def covered(left: float, top: float, w: int, h: int, low: int = 50) -> bool:
+    """Whether a place in the drawing area is under the view cube or the command line, which is `low` pixels high."""
+    return (left > w - 180 and top < 195) or (abs(left - w / 2) < 350 and top > h - low)
 
 
 def hidden(shapes: list[Fact], view: list[list[float]]) -> list[Fact]:
@@ -68,7 +68,7 @@ class Look:
             (left, top), (ox, oy) = px(x, y), px(0, 0)
             if not (12 < left < w - 12 and 30 < top < h - 12):  # the edge, and the view name along the top
                 return False
-            if covered(left, top, w, h):
+            if covered(left, top, w, h, low=95):  # after a few commands, their last three lines show above it
                 return False
             if not (0 <= ox <= w and 0 <= oy <= h):
                 ox, oy = 20, h - 20  # the axes icon moves to the corner when 0,0 is out of view
@@ -101,7 +101,7 @@ class Look:
     def spot(self, handle: str, near: list[float] | None = None) -> Op:
         """A click on this object and nothing else; the one closest to `near`, or else the clearest."""
         own = [f for e in self.entities if e["handle"] == handle for f in facts([e])]
-        if any(f.kind in ("text", "mtext", "dim") for f in own):
+        if any(f.kind in ("text", "mtext", "dim", "image") for f in own):
             raise NoRoute("no reliable way yet to click a label")
         if not own:
             raise NoRoute(f"object {handle} is not in the drawing")

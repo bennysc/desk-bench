@@ -13,7 +13,7 @@ from typing import Any
 
 from .apps import cadcraft
 from .env import ROOT, ContainerEnv, Setup
-from .geometry import Fact, arc, circle, compare, facts, line, merged, polyline, progress
+from .geometry import TOLERANCE, Fact, arc, circle, compare, facts, line, merged, polyline, progress
 from .hand import perform
 from .oracle import Oracle, compile_steps
 from .recipes import EXACT
@@ -21,7 +21,7 @@ from .runner import Limits, run_task
 from .task import Op, Step, Task, ready
 from .templates import PUBLIC, make
 
-MOST_ACTIONS = 60  # an oracle needing more than this leaves too little of the 100-step limit for a model
+MOST_ACTIONS = 0.6  # of the turns a task allows. An oracle needing more leaves a model too few to recover from a slip
 
 
 def solve(env: ContainerEnv, task: Task) -> dict[str, Any]:
@@ -73,6 +73,10 @@ def read_dxf(data: bytes) -> list[Fact]:
             ]
             words = "" if e.dxf.text == "<>" else e.dxf.text
             out.append(Fact("dim", (e.get_measurement(), *spots), f"{names[e.dimtype]}{turn}:{words}"))
+        elif kind == "IMAGE":
+            (w, h), u, v = e.dxf.image_size.vec2, e.dxf.u_pixel, e.dxf.v_pixel
+            name = e.image_def.dxf.filename.rsplit("/", 1)[-1]
+            out.append(Fact("image", (e.dxf.insert.x, e.dxf.insert.y, u.x * w, u.y * w, v.x * h, v.y * h), name))
         else:
             out.append(Fact("other", (), kind))
     return merged(out)
@@ -89,14 +93,15 @@ def _doable_without_looking(task: Task, every: list[Step], made: dict[str, Any])
     return True
 
 
-def wrong(goal: list[Fact]) -> Iterator[tuple[str, list[Fact]]]:
+def wrong(goal: list[Fact], tolerance: float = TOLERANCE) -> Iterator[tuple[str, list[Fact]]]:
+    off = max(0.5, 3 * tolerance)
     for i, f in enumerate(goal):
         rest = goal[:i] + goal[i + 1 :]
         yield f"missing {f.kind} {i}", rest
         yield f"duplicate {f.kind} {i}", [*goal, f]
-        yield f"{f.kind} {i} half a millimetre off", [*rest, f.moved(0.5, 0)]
+        yield f"{f.kind} {i} {off:g} mm off", [*rest, f.moved(off, 0)]
         if f.kind == "circle":
-            yield f"circle {i} too large", [*rest, circle(f.nums[0], f.nums[1], f.nums[2] + 0.5)]
+            yield f"circle {i} too large", [*rest, circle(f.nums[0], f.nums[1], f.nums[2] + off)]
             yield f"circle {i} drawn with its diameter as radius", [*rest, circle(f.nums[0], f.nums[1], 2 * f.nums[2])]
 
 
@@ -111,11 +116,17 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
         bad.append("the goal contains objects the grader cannot compare")
     if not compare(read_dxf(base64.b64decode(made["dxf"])), final, EXACT)["passed"]:
         bad.append("ezdxf reads the saved file differently")
-    bad += [f"passes when wrong: {why}" for why, f in wrong(final) if compare(merged(f), final)["passed"]]
+    bad += [
+        f"passes when wrong: {why}"
+        for why, f in wrong(final, task.tolerance)
+        if compare(merged(f), final, task.tolerance)["passed"]
+    ]
 
     looks = [k for k, s in enumerate(every) if s["cmd"] == "view"]
     if task.needs_view:
-        if _doable_without_looking(task, every, made):
+        # What must be read off a scan cannot be judged from the clicks alone.
+        scanned = any(f.kind == "image" for f in facts(states[0]))
+        if not scanned and _doable_without_looking(task, every, made):
             bad.append("needs_view is set, but everything can be clicked from the first view")
     elif looks:
         bad.append("a step changes the view, but needs_view is not set")
@@ -126,7 +137,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
     if (
         task.milestones[0] != 0
         or task.milestones[-1] != 1
-        or any(compare(facts(s), goal)["passed"] for s in states[:n])
+        or any(compare(facts(s), goal, task.tolerance)["passed"] for s in states[:n])
     ):
         bad.append(f"milestones do not run from 0 to the goal at the last command: {task.milestones}")
     if any(b < a for a, b in zip(task.milestones, task.milestones[1:], strict=False)):
@@ -134,7 +145,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
     before = goal
     for k, stage in enumerate(task.stages, 1):
         now = [Fact.of(f) for f in stage.goal]
-        if compare(before, now)["passed"]:
+        if compare(before, now, task.tolerance)["passed"]:
             bad.append(f"ignoring change {k} passes")
         before = now
 
@@ -155,7 +166,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
             without = env.replay([task.start, every[:k] + every[k + 1 :]])["states"][1]
         except Exception:
             continue  # a later command needs what this one makes
-        if compare(facts(without), final)["passed"]:
+        if compare(facts(without), final, task.tolerance)["passed"]:
             bad.append(f"command {k + 1} ({step['cmd']}) is not needed")
 
     # The same shapes made another way pass too.
@@ -175,8 +186,9 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
     if env.replay([task.start, every])["states"][1] != states[-1]:
         bad.append("building it twice gives different results")
     longest = len(task.oracle) + sum(len(s.oracle) for s in task.stages)
-    if longest > MOST_ACTIONS:
-        bad.append(f"the oracle needs {longest} actions, more than {MOST_ACTIONS}")
+    most = round(MOST_ACTIONS * task.max_steps)
+    if longest > most:
+        bad.append(f"the oracle needs {longest} actions, more than {most}")
     return bad, made
 
 

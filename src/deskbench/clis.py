@@ -37,7 +37,7 @@ ones from the "desk" server. Call `start` first: it gives you the task and a scr
 - Positions are {coords}. The top-left corner is 0,0.
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
-- Sizes and positions must be right to within 0.01 mm.
+- Sizes and positions must be right to within {tolerance:g} mm.
 - The user may send a new message while you work. Do what it asks as well.
 - Call done when the task is finished. You have at most {steps} actions. Do not stop or ask questions before that: \
 nobody can answer."""
@@ -112,6 +112,7 @@ class _Server:
         self.desk, self.coords = desk, coords
         self.lock = threading.Lock()
         self.last = time.time()
+        self.started = False  # whether the agent has been given the task
         self.error: Exception | None = None
         self.path = f"/{secrets.token_urlsafe(24)}/mcp"
         outer = self
@@ -183,6 +184,7 @@ class _Server:
         if self.error or desk.res["end"]:
             return [{"type": "text", "text": "The task is over. Stop now."}]
         if name == "start":
+            self.started = True
             out = self.show(f"Task: {desk.task.prompt}", desk.png)
         elif desk.res["steps"] >= desk.limits.steps:
             desk.res["end"] = "step_limit"
@@ -221,7 +223,12 @@ def play(desk: Desk, cli: Cli) -> None:
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(HIDDEN)}
     try:
         with tempfile.TemporaryDirectory(prefix="desk-", ignore_cleanup_errors=True) as tmp:
-            args, stdin = command(cli, server.url, PROMPT.format(coords=coords, steps=desk.limits.steps), Path(tmp))
+            args, stdin = command(
+                cli,
+                server.url,
+                PROMPT.format(coords=coords, steps=desk.limits.steps, tolerance=desk.task.tolerance),
+                Path(tmp),
+            )
             with (desk.log.path / "cli.jsonl").open("wb") as out, (desk.log.path / "cli.err").open("wb") as err:
                 proc = subprocess.Popen(args, cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=out, stderr=err)
                 assert proc.stdin
@@ -242,8 +249,8 @@ def play(desk: Desk, cli: Cli) -> None:
             res["end"] = (
                 "cli_timeout" if time.time() > give_up else "no_action" if proc.returncode == 0 else "cli_error"
             )
-            if res["steps"] == 0:
-                res["end"] = "cli_error"  # it never touched the app, so this says nothing about the model
+            if not server.started:
+                res["end"] = "cli_error"  # it never saw the task, so this says nothing about the model
             res["error"] = (desk.log.path / "cli.err").read_text(encoding="utf-8", errors="replace")[-400:]
         _usage(cli, desk)
         if strange := other_tools(cli.kind, desk.log.path / "cli.jsonl"):

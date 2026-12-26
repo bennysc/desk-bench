@@ -11,6 +11,7 @@ from collections.abc import Callable
 from random import Random
 from typing import Any
 
+from . import nesting, scans
 from .task import Stage, Step, Task
 
 Template = Callable[[Random, int], Task]
@@ -955,6 +956,7 @@ PUBLIC: dict[str, Template] = {
         crates,
     )
 }
+PUBLIC |= scans.PUBLIC | nesting.PUBLIC
 
 
 def make(template: Template, seed: int, i: int) -> Task:

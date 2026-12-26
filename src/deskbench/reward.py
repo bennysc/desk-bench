@@ -34,29 +34,29 @@ class Weights:
     clutter: float = 0.5  # per shape nobody asked for
 
 
-def nearness(off: float) -> float:
+def nearness(off: float, tol: float = TOLERANCE) -> float:
     """1 at the tolerance, falling to 0 at 5 mm. Each tenfold improvement is worth the same."""
     if off >= LOOSE:
         return 0.0
-    return min(1.0, 1 - math.log(max(off, TOLERANCE) / TOLERANCE) / math.log(LOOSE / TOLERANCE))
+    return min(1.0, 1 - math.log(max(off, tol) / tol) / math.log(LOOSE / tol))
 
 
-def value(got: list[Fact], begin: list[Fact], goal: list[Fact], w: Weights) -> float:
+def value(got: list[Fact], begin: list[Fact], goal: list[Fact], w: Weights, tol: float = TOLERANCE) -> float:
     """How much of the work is in the drawing, counted in shapes."""
-    add, remove = _unmatched(goal, begin, TOLERANCE), _unmatched(begin, goal, TOLERANCE)
-    keep = _unmatched(goal, add, TOLERANCE)
-    broken = len(_unmatched(keep, got, TOLERANCE))
-    rest = _unmatched(got, keep, TOLERANCE)
-    gone = _unmatched(remove, rest, TOLERANCE)
-    rest = _unmatched(rest, remove, TOLERANCE)  # an old shape still in its place is no attempt at a new one
-    missing = _unmatched(add, rest, TOLERANCE)
-    rest = _unmatched(rest, add, TOLERANCE)
+    add, remove = _unmatched(goal, begin, tol), _unmatched(begin, goal, tol)
+    keep = _unmatched(goal, add, tol)
+    broken = len(_unmatched(keep, got, tol))
+    rest = _unmatched(got, keep, tol)
+    gone = _unmatched(remove, rest, tol)
+    rest = _unmatched(rest, remove, tol)  # an old shape still in its place is no attempt at a new one
+    missing = _unmatched(add, rest, tol)
+    rest = _unmatched(rest, add, tol)
     done = float(len(add) - len(missing) + len(gone))
     pairs = sorted((error(f, g), i, j) for i, f in enumerate(missing) for j, g in enumerate(rest))
     used_f, used_g = set(), set()
     for off, i, j in pairs:
         if off < LOOSE and w.near and i not in used_f and j not in used_g:
-            done += w.near * nearness(off)
+            done += w.near * nearness(off, tol)
             used_f.add(i)
             used_g.add(j)
     clutter = len(rest) - len(used_g)
@@ -67,12 +67,12 @@ class Reward:
     """Feed it the drawing after every step. `total` is 1 for a perfect run."""
 
     def __init__(self, task: Task, weights: Weights | None = None) -> None:
-        self.w = weights or Weights()
+        self.w, self.tol = weights or Weights(), task.tolerance
         self.begin = [Fact.of(f) for f in task.begin]
         self.goals = [[Fact.of(f) for f in g] for g in (task.goal, *(s.goal for s in task.stages))]
         # All the work a perfect run does, request by request.
         self.work = sum(
-            value(goal, self.begin, goal, self.w) - value(old, self.begin, goal, self.w)
+            value(goal, self.begin, goal, self.w, self.tol) - value(old, self.begin, goal, self.w, self.tol)
             for old, goal in zip([self.begin, *self.goals], self.goals, strict=False)
         )
         self.now = self.begin
@@ -81,7 +81,7 @@ class Reward:
     def step(self, entities: Entities, requests: int) -> float:
         """`requests` is how many had been sent before the model took this step."""
         new, goal = facts(entities), self.goals[requests]
-        change = value(new, self.begin, goal, self.w) - value(self.now, self.begin, goal, self.w)
+        change = value(new, self.begin, goal, self.w, self.tol) - value(self.now, self.begin, goal, self.w, self.tol)
         self.now = new
         earned = round(self.w.progress * change / self.work, 5) if self.work else 0.0
         self.steps.append(earned)

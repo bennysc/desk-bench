@@ -37,6 +37,8 @@ class ContainerEnv:
         self.proc = subprocess.Popen(
             ["docker", "run", "-i", "--rm", "--name", self.name, "--network", "none", "--shm-size", "1g"]
             + ["--cpus", str(cpus), "--memory", "4g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
+            # LISP typed into the app can write files. So nothing but /tmp can be written, and the app is not root.
+            + ["--read-only", "--tmpfs", "/tmp:exec,size=2g,mode=1777", "--user", "1000:1000", "-e", "HOME=/tmp"]
             + ["-v", f"{ROOT / 'slice'}:/bench:ro", "-v", f"{container_dir}:/server:ro"]
             + (["-e", "CADCRAFT_CONTROLS_ONLY=1"] if setup == "controls" else [])
             + ["-e", "PYTHONPATH=/bench", "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/tmp"]
