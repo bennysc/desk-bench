@@ -55,6 +55,8 @@ class Cli:
     id: str  # the model name the CLI knows
     kind: Literal["claude", "codex", "agy"]
     coords: CoordSpace = "pixels"
+    effort: str = ""  # empty: what the CLI does by itself
+    minutes: float = MINUTES
 
     @property
     def available(self) -> bool:
@@ -66,6 +68,7 @@ CLIS = {
     for c in (
         Cli("cc-haiku", "claude-haiku-5-5", "claude"),
         Cli("cc-sonnet", "claude-sonnet-5-6", "claude"),
+        Cli("cc-sonnet-max", "claude-sonnet-5-6", "claude", effort="max", minutes=60),
         Cli("cc-opus", "claude-opus-5-6", "claude"),
         Cli("codex-terra", "gpt-6.1-terra", "codex"),
         Cli("agy-helium", "gemini-helium-medium", "agy", "norm1000"),
@@ -86,7 +89,7 @@ def command(cli: Cli, url: str, prompt: str, folder: Path) -> tuple[list[str], s
             exe, "-p", "--model", cli.id, "--system-prompt", "You operate a desktop application for the user.",
             "--tools", "", "--allowedTools", "mcp__desk", "--strict-mcp-config", "--mcp-config", str(config),
             "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-            "--output-format", "stream-json", "--verbose",
+            "--output-format", "stream-json", "--verbose", *(["--effort", cli.effort] if cli.effort else []),
         ], prompt  # fmt: skip
     if cli.kind == "agy":
         (folder / ".agents").mkdir()
@@ -241,7 +244,7 @@ def play(desk: Desk, cli: Cli) -> None:
                 if stdin:
                     proc.stdin.write(stdin.encode())
                 proc.stdin.close()
-                give_up, over = time.time() + MINUTES * 60, 0.0
+                give_up, over = time.time() + cli.minutes * 60, 0.0
                 while proc.poll() is None:
                     time.sleep(0.5)
                     if (res["end"] or server.error) and not over:
