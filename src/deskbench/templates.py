@@ -10,6 +10,7 @@ import math
 from collections.abc import Callable
 from random import Random
 
+from . import nesting, scans
 from .task import Stage, Step, Task
 
 Template = Callable[[Random, int], Task]
@@ -345,6 +346,7 @@ def revisions(rng: Random, i: int) -> Task:
 PUBLIC: dict[str, Template] = {
     f.__name__: f for f in (plate, slot, flange, trim, adjust, grid, straggler, match, belt, revisions)
 }
+PUBLIC |= scans.PUBLIC | nesting.PUBLIC
 
 
 def make(template: Template, seed: int, i: int) -> Task:

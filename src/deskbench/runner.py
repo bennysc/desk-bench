@@ -6,7 +6,7 @@ import base64
 import json
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -15,7 +15,7 @@ from . import method
 from .actions import TOOLS, BadAction, CoordSpace, parse
 from .clis import Cli, play
 from .env import ROOT, ContainerEnv, EnvError, Setup
-from .geometry import TOLERANCE, facts
+from .geometry import facts
 from .models import Model, ProviderError, chat
 from .oracle import Scripted
 from .reward import Reward
@@ -29,7 +29,7 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 - Positions are {coords}. The top-left corner is 0,0.
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
-- Sizes and positions must be right to within 0.01 mm.
+- Sizes and positions must be right to within {tolerance:g} mm.
 - The user may send a new message while you work. Do what it asks as well.
 - Call done when the task is finished. You have at most {steps} turns."""
 NEWS = "New message from the user: "
@@ -43,7 +43,7 @@ COORDS = {
 
 @dataclass(frozen=True)
 class Limits:
-    steps: int = 100
+    steps: int = 0  # 0: as many as the task allows
     # Only a guard against runaway spending. A run that hits it is not a model failure and must be repeated.
     cost_usd: float = 6.0
     keep_shots: int = 3  # after old screenshots are dropped
@@ -83,11 +83,13 @@ def run_task(
     out: Path | None = None,
     limits: Limits | None = None,
     size: tuple[int, int] | None = None,
-    tolerance: float = TOLERANCE,
+    tolerance: float | None = None,
 ) -> dict[str, Any]:
-    """Where the run happens comes from the arguments, else from the task, else the usual screen and setup."""
+    """The screen comes from the arguments, else from the task, else it is the usual one. The setup is the other way round."""
     limits = limits or Limits()
-    setup = setup or cast(Setup, task.mode or "standard")
+    limits = replace(limits, steps=limits.steps or task.max_steps)
+    # A task that names its setup is only fair in that one.
+    setup = cast(Setup, task.mode or setup or "standard")
     world = World(screen=size) if size else World.of(task.world)
     size = world.screen
     stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
@@ -140,14 +142,14 @@ def run_task(
             log.env(res["steps"] + 1, state, action="final")
             log.shot(res["steps"] + 1, env.screenshot())
             entities = env.flat_entities()
-            res["grade"] = score(task, entities, res["requests_sent"], desk.at_change, tolerance)
+            res["grade"] = score(task, entities, res["requests_sent"], desk.at_change, tolerance or task.tolerance)
             res["final"] = [f.to_json() for f in facts(entities)]
             # Taking arrays apart can still change the value of the last drawing.
             desk.reward.step(entities, res["requests_sent"])
             res["reward"] = desk.reward.finish(res["grade"]["passed"] and res["end"] in VALID_ENDS)
-            res["typed_commands"] = method.typed_commands(
-                read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl")
-            )
+            actions = read_jsonl(log.path / "agent.jsonl")
+            res["typed_commands"] = method.typed_commands(actions, read_jsonl(log.path / "env.jsonl"))
+            res["reached_out"] = method.reached_out(actions)
     except EnvError as ex:
         res.update(end="app_exited" if ex.app_dead else "harness_error", error=str(ex)[:1500])
     res["seconds"] = round(time.time() - t0, 1)
@@ -230,7 +232,7 @@ def _loop(desk: Desk, model: Model | Scripted) -> None:
     res, limits = desk.res, desk.limits
     coords = COORDS[model.coords].format(w=desk.size[0], h=desk.size[1])
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM.format(coords=coords, steps=limits.steps)},
+        {"role": "system", "content": SYSTEM.format(coords=coords, steps=limits.steps, tolerance=desk.task.tolerance)},
         {
             "role": "user",
             "content": [{"type": "text", "text": "Task: " + desk.task.prompt}, image_part(desk.png)],

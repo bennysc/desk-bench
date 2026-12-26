@@ -51,9 +51,13 @@ class Task:
     # Something the work needs is too small to click, or out of sight, until the view is changed. The steps then say where
     # to look: {"cmd": "view", "p1": [x, y], "p2": [x, y]}.
     needs_view: bool = False
+    # How exact the drawing must be, in mm. The model is told. More than 0.01 only where something is measured by eye.
+    tolerance: float = TOLERANCE
+    # Turns a model gets. The oracle may need at most 60% of them.
+    max_steps: int = 100
     # Set for generated variations. The tasks in the benchmark leave both open, and the run decides.
     world: dict[str, Any] = field(default_factory=dict)  # see world.py
-    mode: str = ""  # "standard" or "controls"
+    mode: str = ""  # "standard" or "controls" if the task is only fair in one of them, and then it always runs there
     canary: str = CANARY
 
     @property

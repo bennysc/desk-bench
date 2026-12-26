@@ -132,7 +132,7 @@ def report(tasks: list[Task], runs: list[Run], setup: str) -> tuple[str, list[Ru
             by[r["short"]].append(r)
         moves = len(task.oracle) + sum(len(s.oracle) for s in task.stages)
         row: Run = {
-            "task": task.id, "version": fingerprint(task), "setup": setup, "verdict": word,
+            "task": task.id, "version": fingerprint(task), "setup": task.mode or setup, "verdict": word,
             "solved": {k: f"{sum(map(passed, v))}/{sum(r['valid'] for r in v)}" for k, v in by.items()},
             "steps": {k: median(r["steps"] for r in v) for k, v in by.items()}, "oracle_steps": moves,
         }  # fmt: skip
@@ -143,7 +143,10 @@ def report(tasks: list[Task], runs: list[Run], setup: str) -> tuple[str, list[Ru
             for k, v in by.items()
         ]
         out += [f"- {n}" for n in notes]
-        for old in [p for p in past if p["task"] == task.id and p["setup"] == setup][-3:]:
+        out += [
+            f"- LOOK: {r['run']} tried to leave the app: {r['reached_out'][:2]}" for r in mine if r.get("reached_out")
+        ]
+        for old in [p for p in past if p["task"] == task.id and p["setup"] == (task.mode or setup)][-3:]:
             same = "same task" if old["version"] == row["version"] else "older version"
             out.append(f"- Earlier trial ({same}): {old['verdict']}, solved {old['solved']}")
         out += ["", *(lost(r) + "\n" for r in mine if not passed(r))]

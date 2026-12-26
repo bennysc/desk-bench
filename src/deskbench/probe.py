@@ -19,7 +19,8 @@ from typing import Any
 from .clis import CLIS, HIDDEN
 from .models import MODELS, chat
 
-Probe = Callable[[Random], tuple[Any, str, str]]  # a picture (PIL), a question, and the right answer
+# A picture (PIL), a question, and the right answer or a function that judges the whole reply.
+Probe = Callable[[Random], tuple[Any, str, Any]]
 ASK = "\n\nLook at the picture as closely as you need. End with one line: ANSWER: and then only the answer."
 
 
@@ -53,7 +54,7 @@ def ask(who: str, png: bytes, question: str) -> str:
 def run(probes: dict[str, Probe], who: list[str], seeds: int = 10, parallel: int = 20) -> dict[tuple[str, str], str]:
     """Prints every answer as it comes and then how often each model was right."""
 
-    def one(job: tuple[str, str, int]) -> tuple[tuple[str, str, int], bool, str, int]:
+    def one(job: tuple[str, str, int]) -> tuple[tuple[str, str, int], bool | None, str, int]:
         name, model, seed = job
         t = time.time()
         picture, question, right = probes[name](Random(f"{name}:{seed}"))
@@ -63,20 +64,26 @@ def run(probes: dict[str, Probe], who: list[str], seeds: int = 10, parallel: int
             said = ask(model, png.getvalue(), question)
             found = re.findall(r"ANSWER:\**\s*(.+)", said)
             answer = found[-1].strip(" *.`") if found else "none"
+            if callable(right):
+                return job, bool(right(said)), "judged", round(time.time() - t)
         except Exception as ex:
-            answer = f"ERROR {str(ex)[:120]}"
-        return job, answer.lower() == right.lower(), f"{answer}/{right}", round(time.time() - t)
+            # No answer says nothing about the model, so it is counted apart from the wrong ones.
+            return job, None, f"NO ANSWER {str(ex)[:120]}", round(time.time() - t)
+        return job, answer.lower() == str(right).lower(), f"{answer}/{right}", round(time.time() - t)
 
-    out: dict[tuple[str, str], list[tuple[bool, str, int]]] = {}
+    out: dict[tuple[str, str], list[tuple[bool | None, str, int]]] = {}
     with ThreadPoolExecutor(parallel) as pool:
         jobs = [pool.submit(one, (n, m, s)) for n in probes for m in who for s in range(1, seeds + 1)]
         for done in as_completed(jobs):
             (n, m, seed), ok, what, took = done.result()
             out.setdefault((n, m), []).append((ok, what, took))
-            print(f"  {n} {m} #{seed} {'right' if ok else 'WRONG'} {what} {took}s", flush=True)
+            print(
+                f"  {n} {m} #{seed} {'right' if ok else 'void' if ok is None else 'WRONG'} {what} {took}s", flush=True
+            )
     lines = {}
     for (n, m), got in sorted(out.items()):
+        real = [g for g in got if g[0] is not None]
         slow = sorted(t for *_, t in got)[len(got) // 2]
-        lines[n, m] = f"{sum(ok for ok, *_ in got)}/{len(got)} right, {slow}s each"
+        lines[n, m] = f"{sum(bool(ok) for ok, *_ in real)}/{len(real)} right, {len(got) - len(real)} void, {slow}s each"
         print(f"{n:14} {m:15} {lines[n, m]}", flush=True)
     return lines
