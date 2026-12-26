@@ -100,7 +100,19 @@ the blinking text cursor, which blinks without us too. In two fresh windows, the
 angles, some up to 3 pixels off, picked the same faces and edges. "Fit to view" did not repeat, so the camera has to be
 set to exact values.
 
+**Why our tasks were easy.** Sonnet selects everything, runs LIST, reads every coordinate as text and does the rest as
+arithmetic. It hardly looks at the drawing. A jigsaw of six turned pieces fell to this in 36 steps. A task now has to name
+the ability to see or reason about space that it tests, and that ability must not be avoidable by reading text.
+
+**Where the time goes.** Over one hour of making tasks, an agent spent 26 minutes thinking and writing and 35 waiting for
+tools, mostly the build. The app starts in 3 seconds and replays commands without a window in 0.02. Drafts can now be built
+in seconds and tried on a model first; the full proof is only for tasks worth keeping.
+
 ### Bugs in our own harness
+- Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up
+  a thousand times better than the 0.01 mm we ask for. The same rule could also give different facts for the same ink,
+  depending on the order it was drawn in. Pieces of one line now always take the same form. Grading every recorded
+  run again, where its task still exists, changed no other valid result.
 - One notch of the mouse wheel zoomed twice, 2.56 times instead of 1.6, because the virtual mouse sends each notch as a
   press and a release and the app acts on both. Every model run so far had this. No task depends on the wheel.
 - We never told models the 0.01 mm tolerance. Haiku lost the belt task by rounding to two decimals, 0.05 mm out.
