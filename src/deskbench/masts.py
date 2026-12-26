@@ -141,7 +141,7 @@ def plan(rng: Random) -> tuple[Land, list[Point], list[Point], list[list[bool]],
                 villages.append(p)
                 sees.append(seen)
         choices = list(combinations(range(SITES), BUILD))
-        for best in rng.sample(choices, len(choices)):
+        for best in rng.sample(choices[1:], len(choices) - 1):  # not A, B and C, which anyone would guess first
             reached = [v for v, seen in enumerate(sees) if any(seen[s] for s in best)]
             if len(reached) < VILLAGES:
                 continue
