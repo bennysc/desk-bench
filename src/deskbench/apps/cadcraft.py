@@ -13,14 +13,16 @@ from dataclasses import dataclass
 from random import Random
 from typing import Any
 
-from ..geometry import Fact, distance, facts, points_on
+from ..geometry import Fact, distance, error, facts, points_on
 
 Step = dict[str, Any]
 Op = list[Any]
 ESC: Op = ["key", "Escape"]
 ENTER: Op = ["key", "Return"]
 CLEAR_PX = 8  # a click must be this far from every other object, on every screen size we check
-CANVASES = [(756, 612), (1396, 972)]  # the drawing area at 1280 x 720 and at 1920 x 1080
+# The drawing area at 1280 x 720 and at 1920 x 1080, and the wide and tall mixes of the two, so that a click that is
+# safe on all four is safe in every window in between.
+CANVASES = [(756, 612), (1396, 972), (1396, 612), (756, 972)]
 
 
 class NoRoute(ValueError):
@@ -89,12 +91,18 @@ class Look:
     def handles(self, refs: list[str]) -> list[str]:
         out: list[str] = []
         for r in refs:
-            out += self.names[r[1:]] if r.startswith("@") else [r]
+            if r.startswith("@circle:"):
+                want = Fact("circle", tuple(float(n) for n in r[8:].split(",")))
+                out += [e["handle"] for e in self.entities for f in facts([e]) if error(f, want) < 1e-6][:1]
+            else:
+                out += self.names[r[1:]] if r.startswith("@") else [r]
         return out
 
     def spot(self, handle: str, near: list[float] | None = None) -> Op:
         """A click on this object and nothing else; the one closest to `near`, or else the clearest."""
         own = [f for e in self.entities if e["handle"] == handle for f in facts([e])]
+        if any(f.kind in ("text", "mtext", "dim") for f in own):
+            raise NoRoute("no reliable way yet to click a label")
         if not own:
             raise NoRoute(f"object {handle} is not in the drawing")
         others = [f for e in self.entities if e["handle"] != handle for f in facts([e])]
@@ -172,6 +180,15 @@ def do_pline(s: Step, look: Look) -> list[Op]:
 def do_arc(s: Step, look: Look) -> list[Op]:
     only(s, "p1", "p2", "p3")
     return [ESC, ["tool", "Arc"], *say(pt(s["p1"]), "#" + pt(s["p2"]), "#" + pt(s["p3"]))]
+
+
+def do_view(s: Step, look: Look) -> list[Op]:
+    """Look at one part of the drawing, with Zoom Window and typed corners, so it works from any view.
+
+    Never the mouse wheel: how far a notch zooms differs from one computer to the next.
+    """
+    only(s, "p1", "p2")
+    return [ESC, ["tool", "Zoom Window"], *say(pt(s["p1"]), "#" + pt(s["p2"]))]
 
 
 def do_move(s: Step, look: Look) -> list[Op]:

@@ -80,9 +80,12 @@ class ContainerEnv:
         scale: float,
         setup: list[tuple[str, dict[str, Any]]],
         start: list[dict[str, Any]] | None = None,
+        window: list[int] | None = None,
+        backdrop: str = "",
     ) -> dict[str, Any]:
+        steps = [list(s) for s in setup]
         result: dict[str, Any] = self.call(
-            "reset", size=list(size), scale=scale, setup=[list(s) for s in setup], start=start
+            "reset", size=list(size), scale=scale, setup=steps, start=start, window=window, backdrop=backdrop
         )
         return result
 
