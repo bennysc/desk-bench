@@ -145,10 +145,9 @@ answer does not prove the task will be hard.
 
 A probe of 14 to 24 moves was started and stopped before it gave answers, because making the pictures was too slow.
 
-The probe scripts are not in the repo (they do not pass the lint rules). They are in
-`C:\Users\benja\AppData\Local\Temp\claude\s\632835199363\scratchpad`: `iso_probe.py`, `turn_probe.py`, `grid_probe.py`,
-`rot_probe.py`, `order_probe.py`, `shuffle_probe.py`, `route_probe.py`, `control_probe.py`. That folder can be cleared
-by a reboot.
+The probe scripts are not in the repo (they do not pass the lint rules):
+`iso_probe.py`, `turn_probe.py`, `grid_probe.py`,
+`rot_probe.py`, `order_probe.py`, `shuffle_probe.py`, `route_probe.py`, `control_probe.py`.
 
 ## Other things noticed
 

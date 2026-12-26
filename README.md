@@ -5,7 +5,7 @@ else. Code checks the finished drawing exactly.
 
 ![A plate and the ten parts to cut from it](docs/films/nest-start.jpg)
 
-[All tasks, with before and after pictures and films](docs/tasks.md)
+[deskbench.ai](https://deskbench.ai) · [All tasks, with films](docs/tasks.md) · [Models next to our solution](docs/versus) · [Dev log](docs/devlog.md) · [Roadmap](docs/roadmap.md)
 
 > **v0.1 is a preview.** 32 tasks in six apps, meant to show that the framework works. It is too small to rank models by.
 
