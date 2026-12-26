@@ -212,6 +212,18 @@ def do_scale(s: Step, look: Look) -> list[Op]:
     return [*look.select(s["handles"]), ["tool", "Scale"], *say(pt(s["base"]), v(s["factor"]))]
 
 
+def do_stretch(s: Step, look: Look) -> list[Op]:
+    """Stretch with a crossing box. Its two corners only choose objects, so each must be well clear of every object:
+    a click on an object would pick that object and not start a box."""
+    only(s, "window", "delta")
+    (x0, y0), (x1, y1) = s["window"]
+    corners = [[max(x0, x1), y0], [min(x0, x1), y1]]  # right to left makes the box a crossing one
+    shapes = facts(look.entities)
+    if any(distance(f, *c) < look.clear for f in shapes for c in corners):
+        raise NoRoute("a corner of the stretch box is too close to an object")
+    return [ESC, ["tool", "Stretch"], *(look.at(*c) for c in corners), ENTER, *say("0,0", pt(s["delta"]))]
+
+
 def do_mirror(s: Step, look: Look) -> list[Op]:
     only(s, "handles", "p1", "p2", "erase")
     keep = "Y" if s.get("erase") else "N"
@@ -337,6 +349,9 @@ def cases(cmd: str, rng: Random) -> list[list[Step]]:
         "arrayrect": [
             [hole, {"cmd": "arrayrect", "handles": ["@b"], "rows": rng.randint(2, 4), "cols": rng.randint(2, 5), "rowSpacing": -r(5, 30), "colSpacing": -r(5, 35), "associative": linked}]
             for linked in (False, True)
+        ],
+        "stretch": [
+            [box, {"cmd": "stretch", "window": [[box["p2"][0] - r(8, 15), -30], [box["p2"][0] + r(8, 12), 52]], "delta": [r(5, 30), r(-9, 9)]}]
         ],
         "arraypolar": [
             [hole, {"cmd": "arraypolar", "handles": ["@b"], "center": [r(40, 60), r(20, 40)], "count": rng.randint(3, 9), "associative": linked}]
