@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from random import Random
+from typing import Any
 
 from .task import Stage, Step, Task
 
@@ -342,8 +343,360 @@ def revisions(rng: Random, i: int) -> Task:
     )
 
 
+def winding(rng: Random, cols: int, rows: int, count: int) -> set[tuple[int, int]]:
+    """Grid cells that form one shape, a single cell wide everywhere, with branches and no hole.
+
+    A new cell may touch only the cell it grows from and that cell's two side neighbours, corners included.
+    So the shape never closes a loop, and its outline never meets itself at a corner.
+    """
+    order = [(rng.randrange(cols), rng.randrange(rows))]
+    cells = set(order)
+    for _ in range(60000):
+        if len(cells) == count:
+            break
+        px, py = order[-1] if rng.random() < 0.65 else rng.choice(order)  # mostly lengthen the newest arm
+        dx, dy = rng.choice([(1, 0), (-1, 0), (0, 1), (0, -1)])
+        x, y = px + dx, py + dy
+        near = {(x + a, y + b) for a in (-1, 0, 1) for b in (-1, 0, 1)} & cells
+        if 0 <= x < cols and 0 <= y < rows and near <= {(px, py), (px + dy, py + dx), (px - dy, py - dx)}:
+            cells.add((x, y))
+            order.append((x, y))
+    return cells
+
+
+def outline(cells: set[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The corners of the shape's edge in order, counter-clockwise, or nothing if the edge is not one loop."""
+    after: dict[tuple[int, int], tuple[int, int]] = {}
+    for x, y in cells:
+        sides = [((x, y - 1), (x, y), (x + 1, y)), ((x + 1, y), (x + 1, y), (x + 1, y + 1)),
+                 ((x, y + 1), (x + 1, y + 1), (x, y + 1)), ((x - 1, y), (x, y + 1), (x, y))]  # fmt: skip
+        for beyond, a, b in sides:
+            if beyond not in cells:
+                if a in after:
+                    return []
+                after[a] = b
+    first = min(after)
+    loop, at = [first], after[first]
+    while at != first:
+        loop.append(at)
+        at = after[at]
+    if len(loop) != len(after):
+        return []
+    turns = []
+    for k, (x, y) in enumerate(loop):
+        (ax, ay), (bx, by) = loop[k - 1], loop[(k + 1) % len(loop)]
+        if (x - ax) * (by - y) != (y - ay) * (bx - x):
+            turns.append((x, y))
+    return turns
+
+
+def inside(rng: Random, i: int) -> Task:
+    cols, rows, cell, r = 24, 16, 7.0, 1.9
+    x0, y0 = rng.choice([40, 45, 55]), rng.choice([60, 65, 70])  # clear of the axes, which are drawn as lines too
+    keep, drop, size = rng.choice([10, 11]), rng.choice([10, 11, 12]), 160
+    while True:
+        cells = winding(rng, cols, rows, size)
+        corners = outline(cells)
+        # How many cells one must cross to get out into the open: the deepest are the ones that look enclosed.
+        depth = {
+            (x, y): 0 for x in range(-1, cols + 1) for y in range(-1, rows + 1) if not (0 <= x < cols and 0 <= y < rows)
+        }
+        edge = list(depth)
+        while edge:
+            x, y = edge.pop(0)
+            for c in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if c not in depth and c not in cells and 0 <= c[0] < cols and 0 <= c[1] < rows:
+                    depth[c] = depth[x, y] + 1
+                    edge.append(c)
+        bays = sorted((c for c in depth if depth[c] >= 3), key=lambda c: (-depth[c], c))[: 2 * drop]
+        if len(cells) == size and corners and len(bays) >= 2 * drop:
+            break
+    out, within = rng.sample(bays, drop), rng.sample(sorted(cells), keep)
+    holes = [(c, c in cells) for c in sorted(out + within)]
+    start: list[Step] = [
+        {"cmd": "pline", "closed": True, "vertices": [[x0 + x * cell, y0 + y * cell] for x, y in corners]}
+    ]
+    start += [
+        {"id": f"{'in' if stays else 'out'}{k}", "cmd": "circle", "center": [x0 + (x + 0.5) * cell, y0 + (y + 0.5) * cell], "radius": r}
+        for k, ((x, y), stays) in enumerate(holes)
+    ]  # fmt: skip
+    return Task(
+        id=f"inside-{i}",
+        template="inside",
+        kind="short",
+        prompt="The single closed outline in this drawing is the edge of a part, and everything it encloses is the part. "
+        "Some of the holes lie outside the part. Erase those holes. Leave the holes that are inside the part, and the "
+        "outline, exactly as they are.",
+        view=around(x0, y0, x0 + cols * cell, y0 + rows * cell),
+        start=start,
+        steps=[{"cmd": "erase", "handles": [f"@out{k}" for k, (_, stays) in enumerate(holes) if not stays]}],
+    )
+
+
+def resting(a: tuple[float, float, float], b: tuple[float, float, float], r: float) -> tuple[float, float, float]:
+    """The circle of radius r that touches circles a and b from outside, on the left of the way from a to b."""
+    far, p, q = math.dist(a[:2], b[:2]), a[2] + r, b[2] + r
+    along = (far * far + p * p - q * q) / (2 * far)
+    up = math.sqrt(p * p - along * along)
+    ux, uy = (b[0] - a[0]) / far, (b[1] - a[1]) / far
+    return (a[0] + along * ux - up * uy, a[1] + along * uy + up * ux, r)
+
+
+def pile(sizes: list[float]) -> list[tuple[float, float, float]] | None:
+    """Six pipes by diameter: three on the floor from the wall outwards, two in the gaps above, one on top.
+
+    Nothing if a pipe would not sit between the two it rests on, or if pipes that should be apart come within 2 mm.
+    """
+    r = [d / 2 for d in sizes]
+    c: list[tuple[float, float, float]] = [(r[0], r[0], r[0])]
+    for k in (1, 2):
+        c.append((c[-1][0] + 2 * math.sqrt(r[k - 1] * r[k]), r[k], r[k]))
+    rests = {3: (0, 1), 4: (1, 2), 5: (3, 4)}
+    for k, (a, b) in rests.items():
+        if math.dist(c[a][:2], c[b][:2]) >= c[a][2] + c[b][2] + 2 * r[k]:
+            return None
+        c.append(resting(c[a], c[b], r[k]))
+        if not c[a][0] < c[k][0] < c[b][0]:
+            return None
+    touching = {(0, 1), (1, 2), *((s, k) for k, pair in rests.items() for s in pair)}
+    apart = [(a, b) for a in range(6) for b in range(a + 1, 6) if (a, b) not in touching]
+    if any(math.dist(c[a][:2], c[b][:2]) < c[a][2] + c[b][2] + 2 for a, b in apart) or any(
+        k[1] < k[2] + 2 for k in c[3:]
+    ):
+        return None
+    return c
+
+
+def pipes(rng: Random, i: int) -> Task:
+    while True:
+        sizes: list[float] = [
+            rng.choice([38, 42, 46, 52, 54]),
+            rng.choice([34, 38, 44, 46]),
+            rng.choice([36, 42, 48, 52]),
+        ]
+        sizes += [rng.choice([26, 28, 32, 34]), rng.choice([26, 28, 32, 34]), rng.choice([22, 24, 27, 29])]
+        other = sizes[1] + rng.choice([-9, -7, 7, 9])
+        first, second = pile(sizes), pile([sizes[0], other, *sizes[2:]])
+        if first and second and len(set(sizes)) == 6:
+            break
+    wide = math.ceil(max(c[0] + c[2] for c in first + second) / 10) * 10 + 10
+    high = math.ceil(max(c[1] + c[2] for c in first + second) / 10) * 10 + 10
+    d = [n(s) for s in sizes]
+
+    def draw(c: list[tuple[float, float, float]], which: list[int], tag: str) -> list[Step]:
+        return [{"id": f"{tag}{k}", "cmd": "circle", "center": [c[k][0], c[k][1]], "radius": c[k][2]} for k in which]
+
+    return Task(
+        id=f"pipes-{i}",
+        template="pipes",
+        kind="long",
+        prompt="The two lines are a floor and a wall, which meet at 0,0. Draw six pipes stacked in the corner, each as a circle. Bottom row, "
+        f"starting at the wall: pipes of {d[0]}, {d[1]} and {d[2]} mm diameter, all standing on the floor, the first "
+        "touching the wall and each of the others touching the one before it. Second row: "
+        f"{a_mm(sizes[3])} pipe resting on the first and second pipes of the bottom row, and {a_mm(sizes[4])} pipe "
+        f"resting on the second and third. On top: {a_mm(sizes[5])} pipe resting on the two pipes of the second row. "
+        "A pipe that rests on two others touches both and lies above them. Draw only the six circles.",
+        view=around(0, 0, wide, high),
+        start=[
+            {"cmd": "line", "points": [[0, 0], [wide, 0]]},
+            {"cmd": "line", "points": [[0, 0], [0, high]]},
+        ],
+        steps=draw(first, [0, 1, 2, 3, 4, 5], "a"),
+        stages=[
+            Stage(
+                prompt=f"Change of plan: the middle pipe of the bottom row is {n(other)} mm in diameter, not {d[1]}. "
+                "It still stands on the floor and touches the first pipe, and every other pipe must again touch the "
+                "same pipes, the floor or the wall as before. The pipe sizes are otherwise unchanged.",
+                steps=[
+                    {"cmd": "erase", "handles": [f"@a{k}" for k in range(1, 6)]},
+                    *draw(second, [1, 2, 3, 4, 5], "b"),
+                ],
+            )
+        ],
+    )
+
+
+Circle = tuple[float, float, float]
+
+
+def cut_edge(box: tuple[float, float, float, float], bites: list[Circle]) -> tuple[list[list[Any]], float]:
+    """The edge of a rectangle with round bites taken out, as closed outlines, and the length of its shortest piece.
+
+    Works by cutting every side and every circle where they cross, and keeping the pieces that lie on the edge of what is
+    left. The shortest piece counts the ones thrown away too, so nothing is too small to see or to click.
+    """
+    x0, y0, x1, y1 = box
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    kept: list[tuple[tuple[float, float], tuple[float, float], float]] = []  # from, to, bulge
+    shortest = math.inf
+
+    def outside(x: float, y: float, but: int = -1) -> bool:
+        return all(math.dist((x, y), c[:2]) > c[2] for k, c in enumerate(bites) if k != but)
+
+    crossings: list[list[float]] = [[] for _ in bites]  # for each circle, the angles where something crosses it
+    for a, b in zip(corners, corners[1:] + corners[:1], strict=True):
+        size, ts = math.dist(a, b), [0.0, 1.0]
+        ux, uy = (b[0] - a[0]) / size, (b[1] - a[1]) / size
+        for j, (cx, cy, r) in enumerate(bites):
+            along = (cx - a[0]) * ux + (cy - a[1]) * uy
+            off2 = r * r - ((cx - a[0]) ** 2 + (cy - a[1]) ** 2 - along * along)
+            for t in ((along - math.sqrt(off2)) / size, (along + math.sqrt(off2)) / size) if off2 > 0 else ():
+                if 0 < t < 1:
+                    ts.append(t)
+                    crossings[j].append(math.atan2(a[1] + t * size * uy - cy, a[0] + t * size * ux - cx))
+        ts.sort()
+        for t, u in zip(ts, ts[1:], strict=False):
+            shortest = min(shortest, (u - t) * size)
+            here, there = (a[0] + t * size * ux, a[1] + t * size * uy), (a[0] + u * size * ux, a[1] + u * size * uy)
+            if outside((here[0] + there[0]) / 2, (here[1] + there[1]) / 2):
+                kept.append((here, there, 0.0))
+    for j, (cx, cy, r) in enumerate(bites):
+        for k, (ox, oy, q) in enumerate(bites):
+            far = math.dist((cx, cy), (ox, oy))
+            if k != j and abs(r - q) < far < r + q:
+                lean = math.acos((far * far + r * r - q * q) / (2 * far * r))
+                crossings[j] += [math.atan2(oy - cy, ox - cx) + lean, math.atan2(oy - cy, ox - cx) - lean]
+        turns = sorted(turn % (2 * math.pi) for turn in crossings[j])
+        for lo, hi in zip(turns, turns[1:] + [turns[0] + 2 * math.pi], strict=False) if turns else ():
+            shortest = min(shortest, (hi - lo) * r)
+            mx, my = cx + r * math.cos((lo + hi) / 2), cy + r * math.sin((lo + hi) / 2)
+            if x0 < mx < x1 and y0 < my < y1 and outside(mx, my, j):
+                # Going round the plate with the plate on the left, a bite is passed clockwise.
+                kept.append(((cx + r * math.cos(hi), cy + r * math.sin(hi)), (cx + r * math.cos(lo), cy + r * math.sin(lo)), -math.tan((hi - lo) / 4)))  # fmt: skip
+    loops: list[list[Any]] = []
+    while kept:
+        loop = [kept.pop(next((k for k, e in enumerate(kept) if e[2] == 0), 0))]  # start with a straight piece
+        while math.dist(loop[-1][1], loop[0][0]) > 1e-6:
+            nxt = [e for e in kept if math.dist(e[0], loop[-1][1]) < 1e-6]
+            if len(nxt) != 1:
+                return [], 0.0
+            kept.remove(nxt[0])
+            loop.append(nxt[0])
+        loop = loop[1:] + loop[:1]  # the straight piece comes last, and closes the outline
+        loops.append([{"p": [e[0][0], e[0][1]], "bulge": e[2]} if e[2] else [e[0][0], e[0][1]] for e in loop])
+    return loops, shortest
+
+
+def bites(rng: Random, i: int) -> Task:
+    while True:
+        w, h, t = rng.choice([130, 140, 150]), rng.choice([85, 90, 95]), rng.choice([4, 5, 6])
+        ra, rb, rc = rng.choice([17, 19, 21]), rng.choice([13, 14, 16]), rng.choice([18, 21, 23])
+        ax, ay = rng.randint(35, 55), h + rng.randint(-4, 6)  # on the top edge
+        lean = math.radians(rng.randint(-70, -20))  # the second bite overlaps the first, further into the plate
+        reach = rng.randint(ra + 2, ra + rb - 8)
+        bx, by = round(ax + reach * math.cos(lean)), round(ay + reach * math.sin(lean))
+        cx, cy = w - rng.randint(3, 9), rng.randint(3, 9)  # takes the lower-right corner off
+        cuts: list[Circle] = [(ax, ay, ra), (bx, by, rb), (cx, cy, rc)]
+        edge, small = cut_edge((0, 0, w, h), cuts)
+        seal, small2 = cut_edge((t, t, w - t, h - t), [(x, y, r + t) for x, y, r in cuts])
+        if len(edge) == len(seal) == 1 and len(edge[0]) == len(seal[0]) == 9 and min(small, small2) >= 7:
+            break
+    said = [f"{a_mm(2 * r)} diameter bite centred on {n(x)},{n(y)}" for x, y, r in cuts]
+    return Task(
+        id=f"bites-{i}",
+        template="bites",
+        kind="long",
+        prompt=f"A {w} x {h} mm plate has its lower-left corner at 0,0. Three round bites are cut out of it: {said[0]}, "
+        f"{said[1]} and {said[2]}. Bites that overlap make one cut-out. Draw the edge of the plate that is left. Then add "
+        f"a seal line inside the plate that follows the whole edge at a distance of {t} mm, so that every point of the "
+        f"seal line is exactly {t} mm from the nearest point of the edge. The finished drawing has these two closed "
+        "outlines and nothing else: nothing of what was cut away, and no helper lines.",
+        view=around(0, 0, w, h),
+        steps=[{"cmd": "pline", "closed": True, "vertices": loop} for loop in (edge[0], seal[0])],
+    )
+
+
+def sideview(rng: Random, i: int) -> Task:
+    """Front and top views of a base plate with six features side by side. The view from the right is missing.
+
+    Each feature has its own stretch of the width, so the two given views pair up in one way only. In the missing view
+    no two edges fall on the same line, so "every edge once" leaves nothing to choose.
+    """
+    x0, y0, slot = 20.0, 20.0, 30.0
+    kinds = ["block", "boss", "ramp", "hole", "groove", "pocket"]
+    while True:
+        rng.shuffle(kinds)
+        wide, deep, base = slot * len(kinds) + 6, rng.choice([72, 78, 84]), rng.choice([18, 20, 22])
+        high = dict(zip(("block", "boss", "ramp"), rng.sample([9, 13, 17, 22, 26, 31], 3), strict=True))
+        sunk = dict(zip(("groove", "pocket"), rng.sample([5, 8, 11, 14], 2), strict=True))
+        across: dict[str, tuple[float, float]] = {}  # where each feature starts and ends, front to back
+        for kind in kinds:
+            if kind in ("boss", "hole"):
+                r, c = rng.choice([7, 8, 9, 11]), rng.randint(16, deep - 16)
+                across[kind] = (c - r, c + r)
+            elif kind != "groove":
+                lo = rng.randint(5, deep - 30)
+                across[kind] = (lo, lo + rng.randint(18, deep - lo - 5))
+        marks = sorted(v for pair in across.values() for v in pair)
+        if all(nxt - one >= 3 for one, nxt in zip(marks, marks[1:], strict=False)):
+            break
+    top_at, side_at = y0 + base + max(high.values()) + 22, x0 + wide + 28
+    start: list[Step] = [{"cmd": "rectang", "p1": [x0, top_at], "p2": [x0 + wide, top_at + deep]}]
+    steps: list[Step] = [{"cmd": "rectang", "p1": [side_at, y0], "p2": [side_at + deep, y0 + base]}]
+    plate = [[x0, y0], [x0 + wide, y0], [x0 + wide, y0 + base], [x0, y0 + base]]
+    for k, kind in enumerate(kinds):
+        a, b = x0 + 3 + slot * k + 4, x0 + 3 + slot * (k + 1) - 4  # left and right in the front and top views
+        near, far = across.get(kind, (0.0, float(deep)))
+        if kind in ("boss", "hole"):
+            a, b = (a + b) / 2 - (far - near) / 2, (a + b) / 2 + (far - near) / 2
+            start.append(
+                {"cmd": "circle", "center": [(a + b) / 2, top_at + (near + far) / 2], "radius": (far - near) / 2}
+            )
+        elif kind == "groove":
+            start += [{"cmd": "line", "points": [[x, top_at], [x, top_at + deep]]} for x in (a, b)]
+        else:
+            start.append({"cmd": "rectang", "p1": [a, top_at + near], "p2": [b, top_at + far]})
+        low, up = (y0 + base, y0 + base + high[kind]) if kind in high else (y0 + base, y0 + base - sunk.get(kind, base))
+        left, right = side_at + near, side_at + far
+        if kind == "hole":
+            start += [{"cmd": "line", "points": [[x, low], [x, up]]} for x in (a, b)]
+            steps += [{"cmd": "line", "points": [[x, low], [x, up]]} for x in (left, right)]
+        elif kind == "groove":
+            plate[3:3] = [[b, low], [b, up], [a, up], [a, low]]
+            steps.append({"cmd": "line", "points": [[left, up], [right, up]]})
+        else:
+            front = [[a, low], [a, up], [b, up], [b, low]]
+            if kind == "ramp":
+                front.pop(rng.choice([1, 2]))
+            start.append({"cmd": "pline", "vertices": front})
+            steps.append({"cmd": "pline", "vertices": [[left, low], [left, up], [right, up], [right, low]]})
+    start.append({"cmd": "pline", "closed": True, "vertices": plate})
+    return Task(
+        id=f"sideview-{i}",
+        template="sideview",
+        kind="long",
+        prompt="The drawing shows two views of one part: its front view at the bottom, and its top view directly above, "
+        "lined up with it, with the front of the part at the bottom of the top view. The part is a flat base plate. Blocks, "
+        "a round boss and a ramp stand on it, and a hole, a groove and a pocket are cut into it from above. Every face is "
+        "flat and either horizontal or vertical, except that the ramp's top slopes from left to right, and the boss and "
+        "the hole are upright cylinders. Both views show every edge once, hidden edges included, as ordinary lines. Draw "
+        "the missing view from the right in the same way: every edge once, hidden edges included, as ordinary lines, with "
+        f"no centre lines and nothing drawn twice. Put it level with the front view, its lower-left corner at "
+        f"{n(side_at)},{n(y0)}, with the front of the part on its left.",
+        view=around(x0 - 6, y0 - 6, side_at + deep, top_at + deep),
+        start=start,
+        steps=steps,
+    )
+
+
 PUBLIC: dict[str, Template] = {
-    f.__name__: f for f in (plate, slot, flange, trim, adjust, grid, straggler, match, belt, revisions)
+    f.__name__: f
+    for f in (
+        plate,
+        slot,
+        flange,
+        trim,
+        adjust,
+        grid,
+        straggler,
+        match,
+        belt,
+        revisions,
+        inside,
+        pipes,
+        bites,
+        sideview,
+    )
 }
 
 
