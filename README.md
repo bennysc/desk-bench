@@ -69,4 +69,10 @@ tried, what turned out too easy and which bugs were ours.
 
 Every task file carries a canary string. Later versions will also have held-out tasks that are not in this repository.
 
+## Around it
+
+- [deskbench.ai](https://deskbench.ai): tasks, films and results ([code](https://github.com/bennysc/deskbench-web))
+- [desk-proxy](https://github.com/bennysc/desk-proxy): Linux desktops that behave like Windows or macOS
+- [contextbandit.com](https://contextbandit.com): the blog of Ben Cunningham, who makes this
+
 Apache-2.0. The apps have their own licences and are not part of this repository.
