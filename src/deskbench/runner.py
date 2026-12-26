@@ -14,7 +14,9 @@ from typing import Any
 from . import method
 from .actions import TOOLS, BadAction, parse
 from .env import ROOT, ContainerEnv, EnvError, Setup
+from .geometry import TOLERANCE
 from .models import Model, ProviderError, chat
+from .oracle import Oracle
 from .runlog import RunLog, read_jsonl
 from .task import CANARY, Task, ready, score
 
@@ -26,6 +28,7 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 was asked for and nothing else.
 - The user may send a new message while you work. Do what it asks as well.
 - Call done when the task is finished. You have at most {steps} turns."""
+NEWS = "New message from the user: "
 # Endings that say something about the model. Any other ending is ours or the provider's: repeat the run.
 VALID_ENDS = ("done", "step_limit", "no_action")
 COORDS = {
@@ -71,11 +74,12 @@ def trimmed(messages: list[dict[str, Any]], keep: int, most: int) -> list[dict[s
 
 def run_task(
     task: Task,
-    model: Model,
+    model: Model | Oracle,
     setup: Setup = "standard",
     out: Path | None = None,
     limits: Limits | None = None,
     size: tuple[int, int] = (1920, 1080),
+    tolerance: float = TOLERANCE,
 ) -> dict[str, Any]:
     limits = limits or Limits()
     stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
@@ -101,6 +105,7 @@ def run_task(
         "tokens_in": 0,
         "tokens_out": 0,
         "bad_actions": 0,
+        "requests_sent": 0,
         "late": 0,
         "tokens_cached": 0,
         "tokens_reasoning": 0,
@@ -121,7 +126,7 @@ def run_task(
             state = env.state()
             log.env(res["steps"] + 1, state, action="final")
             log.shot(res["steps"] + 1, env.screenshot())
-            res["grade"] = score(task, env.flat_entities(), at_change)
+            res["grade"] = score(task, env.flat_entities(), res["requests_sent"], at_change, tolerance)
             res["typed_commands"] = method.typed_commands(
                 read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl")
             )
@@ -136,15 +141,16 @@ def run_task(
 
 def _loop(
     task: Task,
-    model: Model,
+    model: Model | Oracle,
     env: ContainerEnv,
     log: RunLog,
     limits: Limits,
     size: tuple[int, int],
     res: dict[str, Any],
 ) -> list[dict[str, Any]] | None:
-    """Returns what was in the drawing when the change was sent, if it was."""
+    """Returns what was in the drawing when the first change was sent, if one was."""
     at_change: list[dict[str, Any]] | None = None
+    last: list[dict[str, Any]] | None = None
     coords = COORDS[model.coords].format(w=size[0], h=size[1])
     png = env.screenshot()
     messages: list[dict[str, Any]] = [
@@ -160,7 +166,11 @@ def _loop(
         res["steps"] = step
         log.shot(step, png)
         t = time.time()
-        data = chat(model, trimmed(messages, limits.keep_shots, limits.max_shots), TOOLS, session=log.path.name)
+        sending = trimmed(messages, limits.keep_shots, limits.max_shots)
+        if isinstance(model, Oracle):
+            data = model.reply(sending, env)
+        else:
+            data = chat(model, sending, TOOLS, session=log.path.name)
         msg, usage = data["choices"][0]["message"], data.get("usage") or {}
         res["cost"] += usage.get("cost") or 0
         res["tokens_in"] += usage.get("prompt_tokens") or 0
@@ -214,10 +224,13 @@ def _loop(
             state = env.state()
             log.env(step, state, action=vars(action), **timing)
             png = env.screenshot()
-            if task.change and at_change is None and ready(task.change, state["entities"], state["cmdline"]["prompt"]):
-                at_change = state["entities"]
-                res["change_step"] = step
-                news = f" New message from the user: {task.change.prompt}"
+            coming = task.stages[res["requests_sent"] :]
+            if coming and ready(coming[0], state["entities"], state["cmdline"]["prompt"], last):
+                last = state["entities"]
+                at_change = at_change or last
+                res["requests_sent"] += 1
+                res.setdefault("request_steps", []).append(step)
+                news = f" {NEWS}{coming[0].prompt}"
         messages.append(
             {
                 "role": "user",

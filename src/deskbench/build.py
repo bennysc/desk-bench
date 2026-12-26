@@ -5,25 +5,41 @@ from __future__ import annotations
 import base64
 import io
 import math
+import tempfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 from .env import ROOT, ContainerEnv, Setup
 from .geometry import Fact, arc, circle, compare, facts, line, merged, polyline
 from .hand import perform
-from .task import Task, ready, score
+from .oracle import Oracle, compile_steps
+from .recipes import EXACT
+from .runner import Limits, run_task
+from .task import Op, Step, Task
 from .templates import PUBLIC, make
 
+MOST_ACTIONS = 60  # an oracle needing more than this leaves too little of the 100-step limit for a model
 
-def fill(env: ContainerEnv, task: Task) -> dict[str, Any]:
-    """Run the solution without a window and store what it drew as the goal."""
-    parts = [task.start, task.solution] + ([task.change.solution] if task.change else [])
-    made = env.replay(parts)
-    task.goal = [f.to_json() for f in facts(made["states"][1])]
-    if task.change:
-        task.change.goal = [f.to_json() for f in facts(made["states"][2])]
-    return made
+
+def solve(env: ContainerEnv, task: Task) -> dict[str, Any]:
+    """Run every command without a window. Fills in the goals, the milestones and the oracle.
+
+    Returns the objects after each command: the start first, then one entry per command, changes included.
+    """
+    every: list[Step] = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
+    made = env.replay([task.start, *([s] for s in every)])
+    states, names, n = made["states"], made["names"], len(task.steps)
+    ops = compile_steps(every, states[:-1], names[:-1], task.view)
+    goal = facts(states[n])
+    task.goal, task.oracle = [f.to_json() for f in goal], [op for o in ops[:n] for op in o]
+    task.milestones = [compare(facts(s), goal)["progress"] for s in states[: n + 1]]
+    for stage in task.stages:
+        here, n = n, n + len(stage.steps)
+        stage.goal = [f.to_json() for f in facts(states[n])]
+        stage.oracle = [op for o in ops[here:n] for op in o]
+    return {**made, "ops": ops}
 
 
 def read_dxf(data: bytes) -> list[Fact]:
@@ -59,74 +75,130 @@ def wrong(goal: list[Fact]) -> Iterator[tuple[str, list[Fact]]]:
             yield f"circle {i} drawn with its diameter as radius", [*rest, circle(f.nums[0], f.nums[1], 2 * f.nums[2])]
 
 
-def check_headless(env: ContainerEnv, task: Task) -> list[str]:
-    """Fills in the goal and returns what is wrong with the task."""
+def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, Any]]:
+    """Fills in the task and returns what is wrong with it, and what each command made."""
     bad: list[str] = []
-    made = fill(env, task)
-    begin, goal = facts(made["states"][0]), [Fact.of(f) for f in task.goal]
-    final = [Fact.of(f) for f in task.change.goal] if task.change else goal
+    made = solve(env, task)
+    states, n = made["states"], len(task.steps)
+    goal, final = [Fact.of(f) for f in task.goal], task.final
     if any(f.kind == "other" for f in final):
         bad.append("the goal contains objects the grader cannot compare")
-    if compare(begin, goal)["passed"]:
-        bad.append("the start file already passes")
-    if not compare(read_dxf(base64.b64decode(made["dxf"])), final)["passed"]:
+    if not compare(read_dxf(base64.b64decode(made["dxf"])), final, EXACT)["passed"]:
         bad.append("ezdxf reads the saved file differently")
-    if task.change and compare(goal, final)["passed"]:
-        bad.append("ignoring the change passes")
     bad += [f"passes when wrong: {why}" for why, f in wrong(final) if compare(merged(f), final)["passed"]]
-    if not compare(facts(env.replay([task.start, task.solution[::-1]])["states"][1]), goal)["passed"]:
-        bad.append("doing the steps in reverse order fails")
-    return bad
+
+    # Milestones: the goal is reached by the last command, not before, and no command moves away from it.
+    if task.milestones[-1] != 1 or any(compare(facts(s), goal)["passed"] for s in states[:n]):
+        bad.append(f"the goal is not reached exactly at the last command: {task.milestones}")
+    if any(b < a for a, b in zip(task.milestones, task.milestones[1:], strict=False)):
+        bad.append(f"a command undoes earlier progress: {task.milestones}")
+    before = goal
+    for k, stage in enumerate(task.stages, 1):
+        now = [Fact.of(f) for f in stage.goal]
+        if compare(before, now)["passed"]:
+            bad.append(f"ignoring change {k} passes")
+        before = now
+
+    # Every command is needed.
+    every = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
+    for k, step in enumerate(every):
+        try:
+            without = env.replay([task.start, every[:k] + every[k + 1 :]])["states"][1]
+        except Exception:
+            continue  # a later command needs what this one makes
+        if compare(facts(without), final)["passed"]:
+            bad.append(f"command {k + 1} ({step['cmd']}) is not needed")
+
+    # The same shapes made another way pass too.
+    outlines = [e["handle"] for e in states[-1] if e["geometry"]["type"] == "lwPolyline"]
+    if outlines:
+        pieces = env.replay([task.start, every, [{"cmd": "explode", "handles": outlines}]])["states"][2]
+        if len(pieces) == len(states[-1]) or not compare(facts(pieces), final, EXACT)["passed"]:
+            bad.append("outlines drawn as separate lines fail")
+    if not any("@" in str(s) for s in every) and len(every) > 1:
+        if not compare(facts(env.replay([task.start, every[::-1]])["states"][1]), final)["passed"]:
+            bad.append("doing the steps in reverse order fails")
+    if env.replay([task.start, every])["states"][1] != states[-1]:
+        bad.append("building it twice gives different results")
+    longest = len(task.oracle) + sum(len(s.oracle) for s in task.stages)
+    if longest > MOST_ACTIONS:
+        bad.append(f"the oracle needs {longest} actions, more than {MOST_ACTIONS}")
+    return bad, made
 
 
-def check_gui(task: Task, setup: Setup, size: tuple[int, int]) -> list[str]:
-    """The scripted hand must pass, including the change."""
-    bad: list[str] = []
+def check_steps(task: Task, made: dict[str, Any], setup: Setup, size: tuple[int, int]) -> list[str]:
+    """After every single command, the drawing made by mouse must equal the one made by the command."""
+    every = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
     with ContainerEnv(setup) as env:
         env.reset(size, 1, task.setup, task.start)
-        if env.state()["undo"]:
-            bad.append("the start file can be undone")
-        late, before = perform(env, task.gui), None
-        if task.change:
+        state = env.state()
+        if state["undo"]:
+            return ["the start file can be undone"]
+        todo: list[list[Op]] = [[], *made["ops"]]
+        for k, ops in enumerate(todo):
+            what = f"after command {k} ({every[k - 1]['cmd']})" if k else "at the start"
+            late = perform(env, ops)
             state = env.state()
-            if not ready(task.change, state["entities"], state["cmdline"]["prompt"]):
-                bad.append("the change is never sent")
-            before = state["entities"]
-            late += perform(env, task.change.gui)
-        result = score(task, env.flat_entities(), before)
-    if not result["passed"] or not result.get("change", {}).get("applied", True):
-        bad.append(f"scripted hand fails ({late} late): {str(result)[:700]}")
-    return bad
+            r = compare(facts(state["entities"]), facts(made["states"][k]), EXACT)
+            if not r["passed"] or len(state["entities"]) != len(made["states"][k]):
+                return [f"mouse and command differ {what}: {str(r['misses'][:2])[:300]} {str(r['extra'][:2])[:200]}"]
+            if late or state["cmdline"]["prompt"].strip() != "Command:":
+                return [f"{what}: {late} actions unsettled, prompt {state['cmdline']['prompt']!r}"]
+    return []
+
+
+def exam(task: Task, setup: Setup, size: tuple[int, int], out: Path | None = None) -> list[str]:
+    """The oracle takes the test through the same runner and grader as a model. Only a perfect score will do."""
+    with tempfile.TemporaryDirectory() as tmp:
+        r = run_task(task, Oracle(task), setup, out or Path(tmp), Limits(), size, tolerance=EXACT)
+    g = r.get("grade") or {}
+    n = len(task.stages)
+    perfect = (
+        r["end"] == "done"
+        and g.get("passed") is True
+        and g["progress"] == 1
+        and not (g["unexpected"] or g["misses"] or r["bad_actions"] or r["late"] or r["typed_commands"])
+        and r["requests_sent"] == n
+        and (not n or g["change"] == {"sent": n, "applied": True, "old_gone": True})
+    )
+    return [] if perfect else [f"the oracle does not score perfectly: {r['end']} {r.get('error', '')} {str(g)[:500]}"]
 
 
 GUI_CHECKS: list[tuple[Setup, tuple[int, int]]] = [("controls", (1920, 1080)), ("standard", (1280, 720))]
 
 
-def build(seed: int, each: int, parallel: int) -> int:
+def check_gui(job: tuple[Task, dict[str, Any], Setup, tuple[int, int], str]) -> list[str]:
+    task, made, setup, size, what = job
+    try:
+        found = check_steps(task, made, setup, size) if what == "steps" else exam(task, setup, size)
+    except Exception as ex:
+        found = [repr(ex)[:600]]
+    return [f"{what}, {setup} {size[0]}x{size[1]}: {b}" for b in found]
+
+
+def build(seed: int, each: int, parallel: int, only: list[str] | None = None) -> int:
     """Writes every public task that passes all checks. Returns how many did not."""
-    tasks = [make(t, seed, i) for t in PUBLIC.values() for i in range(1, each + 1)]
+    tasks = [make(t, seed, i) for name, t in PUBLIC.items() for i in range(1, each + 1) if not only or name in only]
     bad: dict[str, list[str]] = {}
+    made: dict[str, dict[str, Any]] = {}
     with ContainerEnv() as env:
         for t in tasks:
-            bad[t.id] = check_headless(env, t)
-
-    def hand(job: tuple[Task, Setup, tuple[int, int]]) -> list[str]:
-        try:
-            return [f"{job[1]} {job[2][0]}x{job[2][1]}: {b}" for b in check_gui(*job)]
-        except Exception as ex:
-            return [f"{job[1]} {job[2][0]}x{job[2][1]}: {ex!r}"[:600]]
-
-    jobs = [(t, *c) for t in tasks if not bad[t.id] for c in GUI_CHECKS]
+            try:
+                bad[t.id], made[t.id] = check_headless(env, t)
+            except Exception as ex:
+                bad[t.id] = [repr(ex)[:600]]
+    jobs = [(t, made[t.id], *c, what) for t in tasks if not bad[t.id] for c in GUI_CHECKS for what in ("steps", "exam")]
     with ThreadPoolExecutor(parallel) as pool:
-        for job, found in zip(jobs, pool.map(hand, jobs), strict=True):
+        for job, found in zip(jobs, pool.map(check_gui, jobs), strict=True):
             bad[job[0].id] += found
     folder = ROOT / "tasks"
     folder.mkdir(exist_ok=True)
     for t in tasks:
         if bad[t.id]:
             (folder / f"{t.id}.json").unlink(missing_ok=True)
-            print(f"{t.id:10} THROWN AWAY", *bad[t.id], sep="\n    ")
+            print(f"{t.id:12} THROWN AWAY", *bad[t.id], sep="\n    ")
         else:
             t.save(folder)
-            print(f"{t.id:10} ok  {len(t.goal)} facts" + ("  with a change" if t.change else ""))
+            steps = len(t.oracle) + sum(len(s.oracle) for s in t.stages)
+            print(f"{t.id:12} ok  {len(t.final)} facts, {len(t.stages)} changes, oracle perfect in {steps} actions")
     return sum(bool(b) for b in bad.values())

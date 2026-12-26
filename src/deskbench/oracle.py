@@ -1,0 +1,56 @@
+"""The oracle: a compiled solution that takes the test exactly as a model does.
+
+It answers through the same messages and the same actions, and only acts on a change after it has been told about it.
+Unlike a model it may look up where a button or a point of the drawing is on screen.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from .actions import CoordSpace
+from .apps import cadcraft
+from .env import ContainerEnv
+from .task import Op, Step, Task
+
+
+def compile_steps(steps: list[Step], states: list[Any], names: list[Any], view: list[list[float]]) -> list[list[Op]]:
+    """Mouse and keyboard steps for each command. `states` and `names` are from just before each one."""
+    return [
+        cadcraft.recipe(step, cadcraft.Look(state, name, view))
+        for step, state, name in zip(steps, states, names, strict=True)
+    ]
+
+
+def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:
+    if op[0] == "tool":
+        x, y = env.call("button", label=op[1])
+        return "click", {"x": x, "y": y}
+    if op[0] == "at":
+        x, y = env.call("pixel", x=op[1], y=op[2])
+        return "click", {"x": x, "y": y}
+    if op[0] == "say":
+        return "type", {"text": op[1] + "\n"}
+    if op[0] == "key":
+        return "key", {"keys": op[1]}
+    raise ValueError(f"unknown step {op[0]!r}")
+
+
+class Oracle:
+    id = short = "oracle"
+    coords: CoordSpace = "pixels"
+
+    def __init__(self, task: Task) -> None:
+        self.todo = list(task.oracle)
+        self.later = {s.prompt: s.oracle for s in task.stages}
+        self.n = 0
+
+    def reply(self, messages: list[dict[str, Any]], env: ContainerEnv) -> dict[str, Any]:
+        text = " ".join(p.get("text", "") for p in messages[-1]["content"])
+        for prompt in [p for p in self.later if p in text]:
+            self.todo += self.later.pop(prompt)
+        name, args = to_call(self.todo.pop(0), env) if self.todo else ("done", {"summary": "Finished."})
+        self.n += 1
+        call = {"id": f"o{self.n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        return {"choices": [{"message": {"content": None, "tool_calls": [call]}, "finish_reason": "tool_calls"}]}

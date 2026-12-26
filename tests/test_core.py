@@ -6,7 +6,7 @@ from deskbench.geometry import line as ln
 from deskbench.method import typed_commands
 from deskbench.runlog import diff
 from deskbench.runner import trimmed
-from deskbench.task import Change, Task, ready, score
+from deskbench.task import Stage, Task, ready, score
 
 SIZE = (1920, 1080)
 
@@ -68,34 +68,41 @@ def test_copies_and_corners_are_not_merged_away():
 
 
 def changed_task() -> Task:
-    change = Change("Lower it by 9", ["circle", 50, 30, 8], [], [], [["circle", 10, 10, 3], ["circle", 50, 21, 8]])
-    return Task("t", "t", "short", "", [[0, 0], [1, 1]], [], [], change=change,
+    stage = Stage("Lower it by 9", ["circle", 50, 30, 8], [], [["circle", 10, 10, 3], ["circle", 50, 21, 8]])
+    return Task("t", "t", "short", "", [[0, 0], [1, 1]], [], stages=[stage],
                 goal=[["circle", 10, 10, 3], ["circle", 50, 30, 8]])  # fmt: skip
 
 
 def test_scores_say_how_far_off_a_miss_is():
     task = changed_task()
-    task.change = None
-    assert score(task, [], None)["passed"] is False
-    r = score(task, [circle(10, 10, 3), circle(50, 32, 8)], None)
+    task.stages = []
+    assert score(task, [])["passed"] is False
+    r = score(task, [circle(10, 10, 3), circle(50, 32, 8)])
     assert (r["passed"], r["progress"], r["unexpected"], r["misses"][0]["off_by"]) == (False, 0.5, 1, 2)
-    assert score(task, [circle(50, 30, 8), circle(10, 10, 3)], None)["passed"]
+    assert score(task, [circle(50, 30, 8), circle(10, 10, 3)])["passed"]
 
 
 def test_change_is_judged_from_where_the_object_really_was():
     task = changed_task()
     good, off = [circle(10, 10, 3), circle(50, 30, 8)], [circle(10, 10, 3), circle(51, 30, 8)]
-    assert ready(task.change, off, "Command: ") and not ready(task.change, off, "CIRCLE Specify radius")
-    assert not ready(task.change, [circle(10, 10, 3)], "Command:")
-    r = score(task, [circle(10, 10, 3), circle(50, 21, 8)], good)
-    assert r["passed"] and r["change"] == {"reached": True, "applied": True, "old_gone": True}
-    r = score(task, [circle(10, 10, 3), circle(51, 21, 8)], off)  # 1 mm off before, moved exactly right
+    r = score(task, [circle(10, 10, 3), circle(50, 21, 8)], 1, good)
+    assert r["passed"] and r["change"] == {"sent": 1, "applied": True, "old_gone": True}
+    r = score(task, [circle(10, 10, 3), circle(51, 21, 8)], 1, off)  # 1 mm off before, moved exactly right
     assert not r["passed"] and r["change"]["applied"]
-    r = score(task, good, good)  # ignored
+    r = score(task, good, 1, good)  # ignored
     assert not r["passed"] and not r["change"]["applied"]
-    r = score(task, [*good, circle(50, 21, 8)], good)  # copied, original left behind
+    r = score(task, [*good, circle(50, 21, 8)], 1, good)  # copied, original left behind
     assert not r["passed"] and not r["change"]["old_gone"]
-    assert score(task, good, None)["change"] == {"reached": False}
+    r = score(task, good)  # finished before the change could be sent
+    assert not r["passed"] and r["progress"] == 1 and r["change"] == {"sent": 0}
+
+
+def test_a_request_waits_for_its_object_and_for_an_answer_to_the_last_one():
+    [stage] = changed_task().stages
+    off = [circle(10, 10, 3), circle(51, 30, 8)]
+    assert ready(stage, off, "Command: ") and not ready(stage, off, "CIRCLE Specify radius")
+    assert not ready(stage, [circle(10, 10, 3)], "Command:")
+    assert not ready(stage, off, "Command:", off) and ready(stage, off, "Command:", [circle(10, 10, 3)])
 
 
 def test_old_screenshots_are_dropped_in_batches():

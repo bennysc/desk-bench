@@ -18,7 +18,11 @@ def main() -> None:
     b = sub.add_parser("build", help="make the public tasks again and check them; only tasks that pass are written")
     b.add_argument("--seed", type=int, default=1)
     b.add_argument("--each", type=int, default=2, help="tasks per template")
-    b.add_argument("--parallel", type=int, default=6)
+    b.add_argument("--parallel", type=int, default=8)
+    b.add_argument("--only", nargs="+", help="template names")
+    k = sub.add_parser("recipes", help="check every command-to-mouse recipe against its command")
+    k.add_argument("--rounds", type=int, default=2)
+    k.add_argument("--parallel", type=int, default=10)
     r = sub.add_parser("run", help="run models on tasks")
     r.add_argument("models", nargs="+", choices=sorted(MODELS))
     r.add_argument("--tasks", nargs="+", help="task ids or template names (default: all public tasks)")
@@ -41,7 +45,11 @@ def main() -> None:
     elif a.cmd == "build":
         from .build import build
 
-        raise SystemExit(build(a.seed, a.each, a.parallel))
+        raise SystemExit(build(a.seed, a.each, a.parallel, a.only))
+    elif a.cmd == "recipes":
+        from .recipes import check_all
+
+        raise SystemExit(check_all(a.rounds, a.parallel))
     elif a.cmd == "replay":
         for path in a.runs:
             print(write_replay(path))
@@ -68,9 +76,9 @@ def summary(res: dict[str, Any]) -> str:
     g = res.get("grade") or {}
     change = g.get("change") or {}
     sent = (
-        ""
-        if not change
-        else f"change={'applied' if change.get('applied') else 'MISSED' if change['reached'] else 'never sent'} "
+        f"changes={'applied' if change.get('applied') else 'MISSED' if 'applied' in change else 'not all sent'} "
+        if change
+        else ""
     )
     return (
         f"{res['task']:10} {res['short']:15} {res['setup']:9} {res['end']:14} right={g.get('passed') if res['valid'] else 'VOID'} facts={g.get('facts')} extra={g.get('unexpected')} "
