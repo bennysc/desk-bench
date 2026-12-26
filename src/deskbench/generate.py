@@ -87,7 +87,7 @@ def generate(
     kept.sort(key=lambda t: t.id)
     drafted = time.time() - t0
 
-    pick = kept if exams == "all" else [] if exams == "none" else kept[:: max(1, len(kept) // int(exams))][: int(exams)]
+    pick = kept if exams == "all" else [] if exams in ("none", "0") else kept[:: max(1, len(kept) // int(exams))][: int(exams)]
     with ThreadPoolExecutor(parallel) as pool:
         for task, bad in zip(pick, pool.map(_sit, pick), strict=True):
             if bad:

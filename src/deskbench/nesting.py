@@ -30,23 +30,41 @@ def kind(cells: Shape) -> Shape:
     return min(turned(cells, q) for q in range(4))
 
 
-def fits(free: frozenset[Cell], parts: Counter[Shape], limit: int = 2) -> list[list[Shape]]:
-    """The ways to fill the free cells with all the parts, each as the cells every part covers. Stops at `limit`."""
-    if not free:
-        return [[]]
-    first = min(free)
-    out: list[list[Shape]] = []
-    for part in [p for p, n in parts.items() if n]:
+def fits(free: frozenset[Cell], parts: Counter[Shape], limit: int = 2) -> int:
+    """In how many ways the parts fill the free cells, counted up to `limit`."""
+    order = sorted(free)
+    bit = {c: 1 << i for i, c in enumerate(order)}
+    kinds = list(parts)
+    # For each kind and each cell: the places where that cell is the first one the part covers.
+    by: list[list[list[int]]] = [[[] for _ in order] for _ in kinds]
+    for places, part in zip(by, kinds, strict=True):
         for shape in {turned(part, q) for q in range(4)}:
-            # The first free cell can only be covered by the first cell of a part.
-            dx, dy = first[0] - shape[0][0], first[1] - shape[0][1]
-            put = tuple((x + dx, y + dy) for x, y in shape)
-            if free.issuperset(put):
-                for rest in fits(free.difference(put), parts - Counter([part]), limit - len(out)):
-                    out.append([put, *rest])
-                if len(out) >= limit:
-                    return out
-    return out
+            for i, (x, y) in enumerate(order):
+                put = [(x + a - shape[0][0], y + b - shape[0][1]) for a, b in shape]
+                if free.issuperset(put):
+                    places[i].append(sum(bit[c] for c in put))
+    full, left, found = (1 << len(order)) - 1, [parts[k] for k in kinds], 0
+
+    def go(used: int) -> None:
+        nonlocal found
+        if used == full:
+            found += 1
+            return
+        first = (~used & -~used).bit_length() - 1
+        for k, places in enumerate(by):
+            if left[k]:
+                left[k] -= 1
+                for mask in places[first]:
+                    if not mask & used:
+                        go(used | mask)
+                        if found >= limit:
+                            break
+                left[k] += 1
+                if found >= limit:
+                    return
+
+    go(0)
+    return found
 
 
 def split(rng: Random, plate: frozenset[Cell], sizes: list[int]) -> list[Shape] | None:
@@ -108,7 +126,7 @@ def nest(rng: Random, i: int) -> Task:
             continue
         shapes = [home(list(p)) for p in parts]
         plain = any(len({x for x, _ in s}) == 1 or len({y for _, y in s}) == 1 for s in shapes)
-        if not plain and len(fits(plate, Counter(kind(s) for s in shapes))) == 1:
+        if not plain and fits(plate, Counter(kind(s) for s in shapes)) == 1:
             break
     start: list[Step] = [{"cmd": "pline", "closed": True, "vertices": [[x * unit, y * unit] for x, y in outline(tuple(sorted(plate)))]}]  # fmt: skip
     steps: list[Step] = []
@@ -121,7 +139,7 @@ def nest(rng: Random, i: int) -> Task:
         ox, oy = wide * unit + 50 + (spot % 5) * room, (1 - spot // 5) * room - 40
         corners = [[ox + x * unit, oy + y * unit] for x, y in outline(lying)]
         start.append({"id": f"part{k}", "cmd": "pline", "closed": True, "vertices": corners})
-        back = (4 - quarters) % 4
+        back = next(q for q in range(4) if turned(lying, q) == shapes[k])  # none for a part that looks the same turned
         if back:
             # About a point that keeps the part's lower-left corner in place, so it never swings over a neighbour.
             w, h = (max(c[a] for c in lying) + 1 for a in (0, 1))
