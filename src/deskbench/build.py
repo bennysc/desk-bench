@@ -6,8 +6,9 @@ import base64
 import io
 import math
 import tempfile
+import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -265,35 +266,66 @@ def check_gui(job: tuple[Task, dict[str, Any], Setup, tuple[int, int], str]) -> 
     return [f"{what}, {setup} {size[0]}x{size[1]}: {b}" for b in found]
 
 
+def make_one(job: tuple[str, int, int]) -> tuple[Task, float]:
+    t = time.time()
+    return make(PUBLIC[job[0]], *job[1:]), time.time() - t
+
+
 def build(seed: int, each: int, parallel: int, only: list[str] | None = None, quick: bool = False) -> int:
     """Writes every public task that passes all checks. Returns how many did not.
 
     `quick` leaves out the checks in the real app, which take minutes. For drafts only: see if a task is worth proving.
     """
-    tasks = [make(t, seed, i) for name, t in PUBLIC.items() for i in range(1, each + 1) if not only or name in only]
+    began = time.time()
+    wanted = [(name, seed, i) for name in PUBLIC for i in range(1, each + 1) if not only or name in only]
+    with ProcessPoolExecutor(
+        min(parallel, len(wanted))
+    ) as makers:  # the search for one right answer is plain computing
+        drafts = list(makers.map(make_one, wanted))
+    tasks = [t for t, _ in drafts]
+    slow, took = max(drafts, key=lambda d: d[1])
+    print(f"made in {time.time() - began:.0f} s, the longest {slow.id} with {took:.0f} s", flush=True)
+    began = time.time()
     bad: dict[str, list[str]] = {}
     made: dict[str, dict[str, Any]] = {}
-    for app in sorted({t.app for t in tasks}):
+
+    def without_window(app: str) -> None:
         with ContainerEnv(SETUPS[app][0], app=app) as env:
             for t in [t for t in tasks if t.app == app]:
                 try:
                     bad[t.id], made[t.id] = check_headless(env, t)
                 except Exception as ex:
                     bad[t.id] = [repr(ex)[:600]]
-    good = [t for t in tasks if not bad[t.id]] if not quick else []
-    jobs = [(t, made[t.id], *c, what) for t in good for c in gui_checks(t) for what in ("steps", "exam")]
+
     with ThreadPoolExecutor(parallel) as pool:
-        for job, found in zip(jobs, pool.map(check_gui, jobs), strict=True):
-            bad[job[0].id] += found
-    proof = "DRAFT, not proven in the app; the oracle plans" if quick else "oracle perfect in"
+        list(pool.map(without_window, sorted({t.app for t in tasks})))
+    print(f"checked without a window in {time.time() - began:.0f} s", flush=True)
+    began = time.time()
     folder = ROOT / "tasks"
     folder.mkdir(exist_ok=True)
-    for t in tasks:
+
+    def finish(t: Task) -> None:
         if bad[t.id]:
             (folder / f"{t.id}.json").unlink(missing_ok=True)
-            print(f"{t.id:12} THROWN AWAY", *bad[t.id], sep="\n    ")
-        else:
-            t.save(folder)
-            steps = len(t.oracle) + sum(len(s.oracle) for s in t.stages)
-            print(f"{t.id:12} ok  {len(t.final)} facts, {len(t.stages)} changes, {proof} {steps} actions")
+            print(f"{t.id:12} THROWN AWAY", *bad[t.id], sep="\n    ", flush=True)
+            return
+        t.save(folder)
+        steps = len(t.oracle) + sum(len(s.oracle) for s in t.stages)
+        proof = "DRAFT, not proven in the app; the oracle plans" if quick else "oracle perfect in"
+        print(f"{t.id:12} ok  {len(t.final)} facts, {len(t.stages)} changes, {proof} {steps} actions", flush=True)
+
+    good = [t for t in tasks if not bad[t.id] and not quick]
+    left = {t.id: [(t, made[t.id], *c, what) for c in gui_checks(t) for what in ("steps", "exam")] for t in good}
+    for t in tasks:
+        if t.id not in left:
+            finish(t)
+    with ThreadPoolExecutor(parallel) as pool:
+        running = {pool.submit(check_gui, job): job for jobs in left.values() for job in jobs}
+        for done in as_completed(running):
+            job = running[done]
+            bad[job[0].id] += done.result()
+            left[job[0].id].remove(job)
+            if not left[job[0].id]:
+                finish(job[0])
+    print(f"proven in the apps in {time.time() - began:.0f} s", flush=True)
     return sum(bool(b) for b in bad.values())
