@@ -94,12 +94,27 @@ class Server:
             "entities": e.ex("entities", {"limit": 5000})["entities"],
             "cmdline": {"prompt": cmd["prompt"], "buffer": cmd["buffer"], "history": cmd["history"][-12:]},
             "undo": len(drawing["undo"]),
+            "undo_steps": drawing["undo"][-20:],
             "view": ui["view"],
             "window": ui["window"],
             "canvas": ui["canvasRect"],
             "focus": ui["focus"].get("id"),
             "app_log": app_log[-4000:],
         }
+
+    def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
+        """Where a control is, in screen pixels. For our own tests and scripted solutions only."""
+        scale = self.e.size[0] / self.e.call("ui.inspect")["window"][0]
+        for i in self.elements():
+            x, y, w, h = i["rect"]
+            if i.get("visible", True) and i["role"] == role and i["label"] == label and w < max_width:
+                return [round((x + w / 2) * scale), round((y + h / 2) * scale)]
+        raise ValueError(f"no {role} labelled {label!r}")
+
+    def elements(self) -> list[dict[str, Any]]:
+        found = self.e.call("ui.elements")
+        items: list[dict[str, Any]] = found.get("elements", found) if isinstance(found, dict) else found
+        return items
 
     def execute(self, command: str, params: dict[str, Any]) -> Any:
         return self.e.ex(command, params)

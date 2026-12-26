@@ -21,6 +21,7 @@ def main() -> None:
     r.add_argument("--steps", type=int, default=100)
     r.add_argument("--cost", type=float, default=1.0, help="stop a run at this many dollars")
     r.add_argument("--out", type=Path)
+    r.add_argument("--setup", choices=["standard", "controls"], default="standard")
     c = sub.add_parser("calibrate", help="find each model's coordinate system")
     c.add_argument("models", nargs="*", default=sorted(MODELS))
     c.add_argument("-n", type=int, default=6)
@@ -38,7 +39,9 @@ def main() -> None:
         jobs = [MODELS[m] for _ in range(a.repeat) for m in a.models]
         failed = 0
         with ThreadPoolExecutor(a.parallel) as pool:
-            futures = {pool.submit(run_plate, m, a.out, Limits(steps=a.steps, cost_usd=a.cost)): m for m in jobs}
+            futures = {
+                pool.submit(run_plate, m, a.setup, a.out, Limits(steps=a.steps, cost_usd=a.cost)): m for m in jobs
+            }
             for f in as_completed(futures):
                 try:
                     print(summary(f.result()), flush=True)
@@ -52,7 +55,7 @@ def main() -> None:
 def summary(res: dict[str, Any]) -> str:
     g = res.get("grade") or {}
     return (
-        f"{res['short']:15} {res['end']:14} right={g.get('passed')} facts={g.get('facts')} extra={g.get('unexpected')} "
+        f"{res['short']:15} {res['setup']:9} {res['end']:14} right={g.get('passed')} facts={g.get('facts')} extra={g.get('unexpected')} "
         f"steps={res['steps']} typed_commands={len(res.get('typed_commands', []))} bad={res['bad_actions']} late={res['late']} "
         f"${res['cost']:.4f} model={res['model_seconds']}s app={res['app_seconds']}s total={res['seconds']}s "
         f"{res['run']} {res.get('error', '')[:200]}"

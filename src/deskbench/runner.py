@@ -13,7 +13,7 @@ from typing import Any
 
 from . import method, plate
 from .actions import TOOLS, BadAction, parse
-from .env import ROOT, ContainerEnv, EnvError
+from .env import ROOT, ContainerEnv, EnvError, Setup
 from .models import Model, ProviderError, chat
 from .runlog import RunLog, read_jsonl
 
@@ -58,13 +58,18 @@ def trimmed(messages: list[dict[str, Any]], keep: int) -> list[dict[str, Any]]:
 
 
 def run_plate(
-    model: Model, out: Path | None = None, limits: Limits | None = None, size: tuple[int, int] = (1920, 1080)
+    model: Model,
+    setup: Setup = "standard",
+    out: Path | None = None,
+    limits: Limits | None = None,
+    size: tuple[int, int] = (1920, 1080),
 ) -> dict[str, Any]:
     limits = limits or Limits()
     stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     log = RunLog((out or ROOT / "runs") / f"plate_{model.short}_{stamp}")
     meta = {
         "task": "plate",
+        "setup": setup,
         "prompt": plate.PROMPT,
         "model": model.id,
         "short": model.short,
@@ -89,7 +94,7 @@ def run_plate(
     }
     t0 = time.time()
     try:
-        with ContainerEnv() as env:
+        with ContainerEnv(setup) as env:
             env.reset(size, 1, plate.SETUP)
             state = env.state()
             log.env(0, state, action=None)

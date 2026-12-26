@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 import threading
 import uuid
 from collections import deque
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "deskbench/cadcraft:app"
+IMAGE = os.environ.get("DESKBENCH_IMAGE", "deskbench/cadcraft:app")
+# standard: the app as it is. controls: typed command names are switched off in the app itself.
+Setup = Literal["standard", "controls"]
 
 
 class EnvError(RuntimeError):
@@ -27,7 +30,7 @@ class EnvError(RuntimeError):
 class ContainerEnv:
     """The app on its own virtual screen, in a container with no network. Talks over stdin and stdout."""
 
-    def __init__(self, image: str = IMAGE, cpus: float = 2, op_timeout: float = 150) -> None:
+    def __init__(self, setup: Setup = "standard", image: str = IMAGE, cpus: float = 2, op_timeout: float = 150) -> None:
         self.name = f"deskbench-{uuid.uuid4().hex[:10]}"
         self.op_timeout = op_timeout
         container_dir = Path(__file__).parent / "container"
@@ -35,6 +38,7 @@ class ContainerEnv:
             ["docker", "run", "-i", "--rm", "--name", self.name, "--network", "none", "--shm-size", "1g"]
             + ["--cpus", str(cpus), "--memory", "4g", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
             + ["-v", f"{ROOT / 'slice'}:/bench:ro", "-v", f"{container_dir}:/server:ro"]
+            + (["-e", "CADCRAFT_CONTROLS_ONLY=1"] if setup == "controls" else [])
             + ["-e", "PYTHONPATH=/bench", "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/tmp"]
             + [image, "python3", "/server/env_server.py"],
             stdin=subprocess.PIPE,

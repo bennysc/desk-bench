@@ -8,6 +8,7 @@ class Env:
         s.port=7900+n
         s.env={'DISPLAY':f':{n}','HOME':s.dir+'/home','XDG_RUNTIME_DIR':s.dir+'/run','CADCRAFT_CONFIG_DIR':s.dir+'/cfg','PATH':'/usr/bin:/bin','LANG':'C.UTF-8',
                'VK_ICD_FILENAMES':'/usr/share/vulkan/icd.d/lvp_icd.json','WINIT_UNIX_BACKEND':'x11','RUST_LOG':'warn'}
+        s.env.update({k:v for k,v in os.environ.items() if k=='CADCRAFT_CONTROLS_ONLY'})   # the controls-only setup
         if scale: s.env['WINIT_X11_SCALE_FACTOR']=str(scale)
         nul=subprocess.DEVNULL; s.ps=[]
         [os.path.exists(p) and os.remove(p) for p in (f"/tmp/.X{n}-lock",f"/tmp/.X11-unix/X{n}")]

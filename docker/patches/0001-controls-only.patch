@@ -1,0 +1,104 @@
+diff --git a/crates/ui-egui/src/cmdline.rs b/crates/ui-egui/src/cmdline.rs
+index 5ce3b5d..0d52d17 100644
+--- a/crates/ui-egui/src/cmdline.rs
++++ b/crates/ui-egui/src/cmdline.rs
+@@ -167,6 +167,10 @@ pub struct Suggestion {
+ /// [`suggestions`] for what `session` can run: a Greek word that is a command of its own there (an
+ /// alias, a command the drawing's LISP defines) stays as typed.
+ fn suggestions_in(session: &cadcraft_engine::Session, prefix: &str) -> Vec<Suggestion> {
++    // A click on a suggestion starts it, so with typed commands off there are none.
++    if controls_only() {
++        return Vec::new();
++    }
+     suggestions(prefix, &|word| session.greek_word_is_a_command(word))
+ }
+ 
+@@ -787,6 +791,37 @@ fn escape_with(app: &mut CadApp, may_cancel_open: bool) {
+     app.session.cancel();
+ }
+ 
++/// Whether `CADCRAFT_CONTROLS_ONLY=1` switched typed command names off. Buttons, menus, shortcuts
++/// and the control port are not affected, and Enter still repeats the last command.
++pub(crate) fn controls_only() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var("CADCRAFT_CONTROLS_ONLY").is_ok_and(|v| v == "1"))
++}
++
++/// Whether a typed line would start a command or evaluate LISP instead of answering a prompt:
++/// anything at `Command:`, and `'zoom`, `(...)` or `!x` while a command asks for a value. At a
++/// free-text prompt every line is the text.
++fn names_a_command(app: &CadApp, text: &str) -> bool {
++    let t = text.trim();
++    if t.is_empty() {
++        return false;
++    }
++    if !app.session.prompting() {
++        return true;
++    }
++    let free_text = app.session.current_prompt().is_some_and(|p| p.accept.text && !p.accept.point && !p.accept.number);
++    !free_text && t.starts_with(['\'', '(', '!'])
++}
++
++/// Refuse a typed line that names a command while typed commands are off, and say so.
++pub(crate) fn refused(app: &mut CadApp, text: &str) -> bool {
++    let refuse = controls_only() && names_a_command(app, text);
++    if refuse {
++        app.session.echo("Typed commands are off. Use the toolbars and menus; values can still be typed.");
++    }
++    refuse
++}
++
+ pub fn submit(app: &mut CadApp) {
+     app.cmd.preedit.clear();
+     // Grip dimensional input: the typed lengths and angles place the grip.
+@@ -828,6 +863,9 @@ pub fn submit(app: &mut CadApp) {
+             app.cmd.history.remove(0);
+         }
+     }
++    if refused(app, &text) {
++        return;
++    }
+     crate::context_menu::note_input(app, &text);
+     if text.is_empty() {
+         app.cmdline("");
+@@ -1031,7 +1069,8 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
+     }
+     let x = left + if scrolling { 0.0 } else { prompt.cursor.x };
+     if !app.session.prompting() && app.cmd.buffer.is_empty() {
+-        p.text(pos2(x, entry.center().y), egui::Align2::LEFT_CENTER, crate::tl!("Type a command"), egui::FontId::proportional(12.5), t.text_faint);
++        let hint = if controls_only() { "Typed commands are off" } else { crate::tl!("Type a command") };
++        p.text(pos2(x, entry.center().y), egui::Align2::LEFT_CENTER, hint, egui::FontId::proportional(12.5), t.text_faint);
+     }
+     let input_painter = p.with_clip_rect(Rect::from_min_max(pos2(left, entry.top()), pos2(left + width + 2.0, entry.bottom())));
+     // A long entry is shifted left only as far as it takes to keep the caret in the field, and
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index ffecb81..9d24dbe 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -806,6 +806,11 @@ impl CadApp {
+ 
+     /// Start a command as if typed (interactive when it has prompts).
+     pub fn start(&mut self, name: &str) {
++        // Scripts and LISP files are typed commands by another route.
++        if cmdline::controls_only() && matches!(name.to_ascii_lowercase().as_str(), "script" | "appload" | "ap") {
++            self.session.echo("Scripts and LISP are off.");
++            return;
++        }
+         if clipboard::defer(self, name, None) {
+             return;
+         }
+diff --git a/crates/ui-egui/src/palettes/quickcalc.rs b/crates/ui-egui/src/palettes/quickcalc.rs
+index 10e5ba1..1b61714 100644
+--- a/crates/ui-egui/src/palettes/quickcalc.rs
++++ b/crates/ui-egui/src/palettes/quickcalc.rs
+@@ -319,7 +319,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
+             let has_value = !st.input.trim().is_empty();
+             if ui.add_enabled(has_value, egui::Button::new(crate::tl!("Paste to Command Line"))).clicked() {
+                 let v = st.input.trim().trim_start_matches('[').trim_end_matches(']').to_string();
+-                app.cmdline(&v);
++                if !crate::cmdline::refused(app, &v) {
++                    app.cmdline(&v);
++                }
+             }
+         });
+         // Values read from the drawing.
