@@ -3,6 +3,10 @@
 Tasks for computer-use models in real design and mapping apps. A model gets a screenshot, a mouse and a keyboard, and nothing
 else. Code checks the finished drawing exactly.
 
+![A plate and the ten parts to cut from it](docs/films/nest-start.jpg)
+
+[All tasks, with before and after pictures and films](docs/tasks.md)
+
 > **v0.1 is a preview.** 32 tasks in six apps, meant to show that the framework works. It is too small to rank models by.
 
 ## What it tests

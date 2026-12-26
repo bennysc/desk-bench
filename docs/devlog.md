@@ -1,8 +1,17 @@
 # Dev log
 
-Raw notes, newest last. Numbers come from the logs in `runs/`, which stay local.
+What we tried, what broke and what we learned while making v0.1, sorted by subject. Numbers come from the logs of the runs, which stay
+local. They are trials for choosing and fixing tasks, not scores. The finished tasks, with pictures and films, are in [tasks.md](tasks.md).
 
-## 2026-12-26
+**The short version**
+
+- Strong models turn clear instructions into clicks almost without fault. Our first twelve tasks measured nothing.
+- If the answer can be read as text or numbers, a model reads it and does sums. If the app has a programming language, a
+  model writes a solver in it.
+- What stays hard for Sonnet 5.6 is searching for how shapes fit together. It then mostly gives up, and says so.
+- Many of the failures that looked like the model's were ours. Reading runs one by one was the best use of time.
+
+## 1. Getting the harness right
 
 **The slice reproduces in Docker.** Every original check passes on CADCraft `541382b6`: five screen
 sizes, seven window layouts, view moves, and the KDE and Xfce desktops.
@@ -44,6 +53,8 @@ the start of the conversation every turn. Screenshots now pile up to 12 and are 
 models also need caching switched on in the request. Cost per step fell by 30 to 65% depending on the
 model (short runs, five of them cut off when the account ran out of credit).
 
+## 2. A solution that sits the test
+
 **The first twelve tasks were too easy.** DeepSeek, GLM and Sonnet passed 36 of 36 with the command line on.
 They check that the harness works. They say nothing about which model is better.
 
@@ -63,15 +74,11 @@ change ignored, an extra circle, a wrong goal, a typed command name, a wasted st
 **Progress used to flatter.** It counted shapes that were right before the task began, so doing nothing on the
 "fix two holes" task scored 0.955. It now counts only the work asked for and starts at 0.
 
-**Two more apps tried, both without a graphics card.** MaterialCraft 0.5.0 and SolidCraft 0.73.0 both open their
-window in our container, and both give byte-identical files and pictures on repeat runs with different core
-counts. For a visual match we score how much of the gap between start and reference was closed. On one small
-material, near-misses scored 0.96 to 0.99, a colour that was clearly off 0.66, and the untouched start 0. One weakness:
-fixing only the blur scored 0.05, because colour dominates the measure.
-
 **Agents that cheat score zero.** Doing nothing and claiming success earns no progress on any of the 20 tasks.
 Random clicking passes none of the four tasks we tried it on. Typed commands work in the standard setup and do nothing in controls
 only. The answer is nowhere in the container the app runs in.
+
+## 3. From one task to many
 
 **Cheap trials through command-line agents.** `deskbench try` gives a draft task to Claude Code and Antigravity on a
 subscription, with only our mouse, keyboard and screenshots, and reports what each failure suggests. First
@@ -95,18 +102,15 @@ different solution, and the build fails if the two end in different drawings.
 small to click or out of sight. The build proves that such a task cannot be done by mouse from the first view. Drawings
 may now contain text and dimensions, and one with about 300 shapes is checked in about 15 seconds.
 
-**SolidCraft passes its two entry tests.** Its design can be read while a dialog is open: the only pixels that changed were
-the blinking text cursor, which blinks without us too. In two fresh windows, the same 45 clicks on a 3D part from three
-angles, some up to 3 pixels off, picked the same faces and edges. "Fit to view" did not repeat, so the camera has to be
-set to exact values.
+**New: scans, and a tolerance for each task.** A start drawing can now hold a scanned sheet, which LIST knows nothing about.
+A task where something is measured by eye can ask for less than 0.01 mm, and the model is told what is asked. A task
+also sets how many turns it allows, and the oracle may use at most 60% of them.
+
+## 4. What Sonnet can and cannot do with a picture
 
 **Why our tasks were easy.** Sonnet selects everything, runs LIST, reads every coordinate as text and does the rest as
 arithmetic. It hardly looks at the drawing. A jigsaw of six turned pieces fell to this in 36 steps. A task now has to name
 the ability to see or reason about space that it tests, and that ability must not be avoidable by reading text.
-
-**Where the time goes.** Over one hour of making tasks, an agent spent 26 minutes thinking and writing and 35 waiting for
-tools, mostly the build. The app starts in 3 seconds and replays commands without a window in 0.02. Drafts can now be built
-in seconds and tried on a model first; the full proof is only for tasks worth keeping.
 
 **What Sonnet can and cannot do with a picture.** We asked it one question about one picture, over and over. If the answer
 can be read off the picture, Sonnet reads it, however long that takes:
@@ -128,9 +132,41 @@ lay on top of each other, and Sonnet's 1 of 6 became 30 of 30 with a clear pictu
 best path in 10 of 24 boards, but on many of those the second-best path was only a hair longer. On boards where the best
 path leads by at least 1%, it was right 19 times out of 20. Both ideas were dropped as Sonnet tasks.
 
-**New: scans, and a tolerance for each task.** A start drawing can now hold a scanned sheet, which LIST knows nothing about.
-A task where something is measured by eye can ask for less than 0.01 mm, and the model is told what is asked. A task
-also sets how many turns it allows, and the oracle may use at most 60% of them.
+**Layouts under several rules (`backplane` and `workshop`).** Fourteen ideas about reading things off a picture came first,
+from mirrored valves to gear trains, and Sonnet got 84 of 84. Three revisions of busy drawings fell to `LIST` and arithmetic.
+What worked was placing odd shapes on a grid under several rules at once. More rules about neighbours made it *easier*, since
+each one narrows the search: with eight small pieces Sonnet solved four of four. It got hard with seven irregular pieces, few
+fixed points, and rules that reach across the grid, such as an aisle that must stay connected. A Haiku run also showed that
+one rule could be read in two ways, which we fixed.
+
+**What Sonnet does not do is search among shapes.** It reads everything we draw. Tracing, matching, counting, measuring and
+mirror images all fell. Sums and searches over names or numbers fall too. What stays hard is a task whose answer must be
+found by trying *shapes* against each other: parts on a plate, pieces in a box, blocks in a stack. It then
+tends to give up after about a minute, and says so.
+
+- How many positions our own solver tries is a fair guide to how hard a packing task is, within one template. With 91 to 422
+  tries Sonnet solved the cutting plan in five of six runs. From 10,000 it solved none of six. Mitred corners made it
+  easier, since they show which parts belong together. For parts with rust spots to avoid, even 10,000 was not hard.
+- **A probe can mislead.** We asked Sonnet to put 20 map sheets in order from one picture, and it failed all eight times.
+  In the app it solved every one of the five runs that counted. There it can zoom in. It wrote down what crosses each border as a code, and
+  from then on it was a puzzle with symbols. A search is only hard while its pieces have no names.
+- Dropped after probes: service areas of a network (12 of 12), matching street sketches (18 of 18), and covering an area
+  with satellite scenes, where the search is too short.
+
+**Sonnet rarely gets it wrong. It gives up.** On the frozen tasks, 55 of its 57 failed runs ended with the drawing untouched
+and an honest message: it had found no arrangement and did not want to guess. Only two ended in a wrong drawing. DeepSeek
+Flash is different. It gives up in 25 of 62 failures, runs out of turns in 20 and hands in something wrong in 17. So for
+Sonnet our hard tasks measure how far it is able, or willing, to search in its head. They say little about using a mouse,
+which it did without a mistake that mattered whenever it had an answer. It also means that six of the seven hard templates
+ask for much the same thing: finding how shapes fit together. The next version needs tasks that are hard in other ways.
+
+**An easy corner gives an estate away.** The first `estate-1` had a corner where only 142 shapes were possible. Sonnet solved
+it in three of three runs, and `estate-2`, with at least 337 everywhere, in none. Every outer field must now allow at least
+250. On the final pair Sonnet failed all nine runs. DeepSeek, which fails most of the other tasks, solved `estate-2` in two
+of four runs. In the first it thought for four minutes, found a bar of four with a square on one end, and checked every lot.
+We read that run to be sure that no tool in the app had helped.
+
+## 5. Models bring their own tools
 
 **A model that programs instead of planning.** Eight parts have to be fitted onto a steel offcut, and only one arrangement
 works. Sonnet solved this in 2 of 8 runs, planning it all in its head, and otherwise said it could not find the arrangement.
@@ -146,7 +182,85 @@ the app ran as root in its container. The answers were never in there, and none 
 app now runs as an ordinary user, only `/tmp` can be written, and every run in which a model tries to get out is marked for
 a person to read.
 
-### Bugs in our own harness
+**The third language we had to switch off.** In QGIS we had already disabled Python and SQL. Sonnet looked for the Python
+console, found none, and wrote its solver as an *expression* in the field calculator: it read in every contour line, looped
+over all 88 pairs of mast and village, and worked out which lines of sight were free. It was right, in four minutes. That is
+impressive, but the task is there to see whether a model can picture hills. Expressions appear in dozens of places in the
+app, so we replaced the functions themselves in the app's own list. Plain sums, text and CASE still work.
+
+**When programming is allowed, and when not.** Switching these languages off made two of our tasks hard, but a person at the
+same desk would have them. So QGIS now has the same two setups as CADCraft: *standard*, with Python, SQL layers and every map
+function, and *controls only*, without. The question that a task asks decides which one it runs in, and the prompt never
+mentions it. In v0.1 both QGIS templates run without. We tried the same tasks again in the standard setup. Sonnet solved
+`estate-1` three times out of three and `estate-2` two out of three, where it had failed all nine runs without. In three of
+those five it opened the Python console and wrote a solver. In the other two it worked the answer out in its head, after two
+to four and a half minutes, and never tried a script. So these two tasks are less hard than "none of nine" makes them look.
+Once it gave up after 43 seconds although it could have programmed. `masts-1` it solved three times, twice by eye.
+
+A script can also take the app down. All three runs of `masts-2` ended in a QGIS crash on Sonnet's own Python. It read the
+points of a shape that Python had already thrown away, and that crashes QGIS outside our harness too. The runs are void, as
+for any crash. For the standard setup that is not good enough: a person would start the app again and go on.
+
+## 6. Six apps
+
+**Two more apps tried, both without a graphics card.** MaterialCraft 0.5.0 and SolidCraft 0.73.0 both open their
+window in our container, and both give byte-identical files and pictures on repeat runs with different core
+counts. For a visual match we score how much of the gap between start and reference was closed. On one small
+material, near-misses scored 0.96 to 0.99, a colour that was clearly off 0.66, and the untouched start 0. One weakness:
+fixing only the blur scored 0.05, because colour dominates the measure.
+
+**SolidCraft passes its two entry tests.** Its design can be read while a dialog is open: the only pixels that changed were
+the blinking text cursor, which blinks without us too. In two fresh windows, the same 45 clicks on a 3D part from three
+angles, some up to 3 pixels off, picked the same faces and edges. "Fit to view" did not repeat, so the camera has to be
+set to exact values.
+
+**Six apps now run in the same harness:** CADCraft, SolidCraft, MaterialCraft, QCAD, RustGIS and QGIS. Each has a small
+server that answers two questions: what does the project hold, and where is this control on screen? Everything after that
+is shared.
+
+- *QCAD* and *QGIS* run a script of ours inside the app. QCAD's number fields turned out to run any JavaScript, so a model
+  could have written a solver in the box for a rotation angle. In the setup without typed commands they now only do sums.
+  In QGIS, Python, SQL layers, the SQL window and layer actions are off for the same reason.
+- *RustGIS* asks a person before an agent may replace the open project. We did not click that away. The harness only reads,
+  and each task starts the app with its own file. After being stopped, the app offers to restore the last work, so it also
+  gets a clean home folder each time.
+- *QGIS* scaled its own window, because the virtual screen claimed 100 dots per inch. Clicks on the list of layers landed
+  one row too high, and the recipe filled in the wrong table. The screen now says 96, and the script refuses to start if the window is
+  scaled.
+
+**What we tried for the maps.** Contours turned out to be easy for Sonnet. It picked radio mast sites (`masts`) and followed rainwater
+down to the lakes (`runoff`) without a mistake in 12 of 12 runs, partly by eye alone. DeepSeek failed. Drawing voting
+districts of equal size was easier still, 12 of 12 from a picture in about 20 seconds each, although our own solver needed up to
+18,000 tries. Sums and neighbours are symbols, and Sonnet searches those very well.
+
+So `estate` asks for a shape instead: split 64 fields among eight heirs so that every lot has the same shape. In packing the pieces
+are given. Here the shape itself has to be discovered. From a picture Sonnet got 3 of 16. Long arms on the outline give
+the shape away, so estates must fill at least 80% of their frame.
+
+## 7. Time, and v0.1
+
+**Where the time goes.** Over one hour of making tasks, an agent spent 26 minutes thinking and writing and 35 waiting for
+tools, mostly the build. The app starts in 3 seconds and replays commands without a window in 0.02. Drafts can now be built
+in seconds and tried on a model first; the full proof is only for tasks worth keeping.
+
+**Where the time goes.** Mostly the model. For Sonnet, 64% of a run is waiting for the model and 14% is the app. For DeepSeek
+Flash it is 86% and 9%, and its runs take 22 minutes on average. An action takes 0.84 s in the app. On our own side, building
+was the slow part, and that has been fixed: replaying a 3D task went from 15 s to 1.8 s, and 27 drafts from over 5 minutes to 84 s.
+
+**The build was silent for half an hour.** It now makes tasks in parallel, reports each one once it is proven and says how
+long every phase took. The estate solver went from 145 s to 0.3 s for one task by keeping the fields as bits of a number.
+
+**A test that found our own name.** The test that searches the container for leaked answers failed on QGIS. It had found two
+variables called DESKBENCH in our own server. We renamed them instead of relaxing the test, and it now covers all six apps, not
+just CADCraft.
+
+**v0.1 is frozen.** 32 tasks from 16 templates in six apps. On the final version of each task, with three or more counted runs
+for nearly all, Sonnet failed 12 of the 32 more than half the time. (We first counted 14. Six more runs of `backplane-2` and
+`workshop-2`, made by the agent that wrote them, bring both to three of six.) Every app has at least two tasks that Sonnet or DeepSeek
+failed in every trial. These are trials, used to choose tasks. They are not scores.
+
+## 8. Bugs in our own harness
+
 - Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up
   a thousand times better than the 0.01 mm we ask for. The same rule could also give different facts for the same ink,
   depending on the order it was drawn in. Pieces of one line now always take the same form. Grading every recorded
@@ -178,85 +292,3 @@ a person to read.
 - When Sonnet read a task, thought about it and gave up in plain words without touching the app, the run was marked as a
   broken connection and did not count. It now counts from the moment a model has been given the task. One recorded run
   was affected.
-
-**Multi-rule spatial layouts (`backplane` and `workshop`, branch `hard-neon`).** Fourteen visual read-off probes (valve
-chirality, rotated gaskets, scattered symbol counts, twin-wing mirror audits, gear trains, sheet-metal folding, 16-room
-diffs) all scored 84/84 on Sonnet, and three busy realistic drafting revisions (`doorway`, `motor_swap`, `panel_rev`)
-also fell to Sonnet via `LIST` + arithmetic. Moving to multi-rule layout planning in `mode="controls"` revealed a clear
-lesson: adding *more* local wall and pairwise rules to 8 small pieces on a 6×6 grid made tasks *easier* (Sonnet solved
-4/4 in 226–280 s by unrolling a local deduction chain in extended thinking). Scaling up to 7 distinct irregular
-pentomino/tetromino pieces on a 7×6 grid with only two unary anchors (`min_c >= 10`), non-local directional clearances
-(column-wise thermal convection in `backplane`; horizontal discharge clearance in `workshop`), corner-free isolations,
-and a floating 7-bay connected aisle/channel (uniqueness proven by an exact MRV + cell-first bitmask solver, 55 oracle
-actions in `max_steps=100`, `other_ways` verified) broke that shortcut: `ws_pento7` probed 0/6 on Sonnet, and after
-fixing a quantifier/origin wording ambiguity caught in a Haiku replay, `--repeat 3` on `cc-sonnet` (`controls`) gave
-`backplane-1` 0/3, `backplane-2` 2/3, `workshop-1` 1/3, and `workshop-2` 2/3 (7/12 failures overall, with clean 46–55
-step solves on every pass and zero harness or wording issues). Earlier `keyfit` and `manifold` tasks were kept and
-rebuilt cleanly post-merge; `doorway`, `motor_swap`, and `panel_rev` were dropped after Sonnet solved them.
-
-## More apps, and what stays hard
-
-**Six apps now run in the same harness:** CADCraft, SolidCraft, MaterialCraft, QCAD, RustGIS and QGIS. Each has a small
-server that answers two questions: what does the project hold, and where is this control on screen? Everything after that
-is shared.
-
-- *QCAD* and *QGIS* run a script of ours inside the app. QCAD's number fields turned out to run any JavaScript, so a model
-  could have written a solver in the box for a rotation angle. In the setup without typed commands they now only do sums.
-  In QGIS, Python, SQL layers, the SQL window and layer actions are off for the same reason.
-- *RustGIS* asks a person before an agent may replace the open project. We did not click that away. The harness only reads,
-  and each task starts the app with its own file. After being stopped, the app offers to restore the last work, so it also
-  gets a clean home folder each time.
-- *QGIS* scaled its own window, because the virtual screen claimed 100 dots per inch. Clicks on the list of layers landed
-  one row too high, and the recipe filled in the wrong table. The screen now says 96, and the script refuses to start if the window is
-  scaled.
-
-**What Sonnet does not do is search among shapes.** It reads everything we draw. Tracing, matching, counting, measuring and
-mirror images all fell. Sums and searches over names or numbers fall too. What stays hard is a task whose answer must be
-found by trying *shapes* against each other: parts on a plate, pieces in a box, blocks in a stack. It then
-tends to give up after about a minute, and says so.
-
-- How many positions our own solver tries is a fair guide to how hard a packing task is, within one template. With 91 to 422
-  tries Sonnet solved the cutting plan in five of six runs. From 10,000 it solved none of six. Mitred corners made it
-  easier, since they show which parts belong together. For parts with rust spots to avoid, even 10,000 was not hard.
-- **A probe can mislead.** We asked Sonnet to put 20 map sheets in order from one picture, and it failed all eight times.
-  In the app it solved every one of the five runs that counted. There it can zoom in. It wrote down what crosses each border as a code, and
-  from then on it was a puzzle with symbols. A search is only hard while its pieces have no names.
-- Dropped after probes: service areas of a network (12 of 12), matching street sketches (18 of 18), and covering an area
-  with satellite scenes, where the search is too short.
-
-**Where the time goes.** Mostly the model. For Sonnet, 64% of a run is waiting for the model and 14% is the app. For DeepSeek
-Flash it is 86% and 9%, and its runs take 22 minutes on average. An action takes 0.84 s in the app. On our own side, building
-was the slow part, and that has been fixed: replaying a 3D task went from 15 s to 1.8 s, and 27 drafts from over 5 minutes to 84 s.
-
-**The third language we had to switch off.** In QGIS we had already disabled Python and SQL. Sonnet looked for the Python
-console, found none, and wrote its solver as an *expression* in the field calculator: it read in every contour line, looped
-over all 88 pairs of mast and village, and worked out which lines of sight were free. It was right, in four minutes. That is
-impressive, but the task is there to see whether a model can picture hills. Expressions appear in dozens of places in the
-app, so we replaced the functions themselves in the app's own list. Plain sums, text and CASE still work.
-
-**What we tried for the maps.** Contours turned out to be easy for Sonnet. It picked radio mast sites (`masts`) and followed rainwater
-down to the lakes (`runoff`) without a mistake in 12 of 12 runs, partly by eye alone. DeepSeek failed. Drawing voting
-districts of equal size was easier still, 12 of 12 from a picture in about 20 seconds each, although our own solver needed up to
-18,000 tries. Sums and neighbours are symbols, and Sonnet searches those very well.
-
-So `estate` asks for a shape instead: split 64 fields among eight heirs so that every lot has the same shape. In packing the pieces
-are given. Here the shape itself has to be discovered. From a picture Sonnet got 3 of 16. Long arms on the outline give
-the shape away, so estates must fill at least 80% of their frame.
-
-**An easy corner gives an estate away.** The first `estate-1` had a corner where only 142 shapes were possible. Sonnet solved it in
-three of three runs, and `estate-2`, with at least 337 everywhere, in none. Every outer field must now allow at least 250.
-On the final pair Sonnet failed all nine runs. DeepSeek, which fails most of the other tasks, solved `estate-2` in two of four runs. In the first it thought for
-four minutes, found a bar of four with a square on one end, and checked every lot. We read that run to be sure that no tool in the app
-had helped.
-
-**v0.1 is frozen.** 32 tasks from 16 templates in six apps. On the final version of each task, with three or more counted runs
-for nearly all, Sonnet failed 12 of the 32 more than half the time. (We first counted 14. Six more runs of `backplane-2` and
-`workshop-2`, made by the agent that wrote them, bring both to three of six.) Every app has at least two tasks that Sonnet or DeepSeek
-failed in every trial. These are trials, used to choose tasks. They are not scores.
-
-**The build was silent for half an hour.** It now makes tasks in parallel, reports each one once it is proven and says how
-long every phase took. The estate solver went from 145 s to 0.3 s for one task by keeping the fields as bits of a number.
-
-**A test that found our own name.** The test that searches the container for leaked answers failed on QGIS. It had found two
-variables called DESKBENCH in our own server. We renamed them instead of relaxing the test, and it now covers all six apps, not
-just CADCraft.
