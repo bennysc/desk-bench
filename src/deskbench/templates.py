@@ -342,8 +342,237 @@ def revisions(rng: Random, i: int) -> Task:
     )
 
 
+def _rot(p: tuple[float, float], deg: float) -> tuple[float, float]:
+    rad = math.radians(deg)
+    c, s = math.cos(rad), math.sin(rad)
+    return (p[0] * c - p[1] * s, p[0] * s + p[1] * c)
+
+
+def _unit(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+    d = math.dist(a, b)
+    return ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
+
+
+def _line_inter(
+    p1: tuple[float, float], d1: tuple[float, float], p2: tuple[float, float], d2: tuple[float, float]
+) -> tuple[float, float]:
+    den = d1[0] * d2[1] - d1[1] * d2[0]
+    t = ((p2[0] - p1[0]) * d2[1] - (p2[1] - p1[1]) * d2[0]) / den
+    return (p1[0] + t * d1[0], p1[1] + t * d1[1])
+
+
+def _offset_seg(
+    a: tuple[float, float], b: tuple[float, float], dist: float
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    ux, uy = _unit(a, b)
+    nx, ny = -uy, ux
+    return ((a[0] + dist * nx, a[1] + dist * ny), (b[0] + dist * nx, b[1] + dist * ny))
+
+
+def _fillet_corner(
+    p_prev: tuple[float, float], corner: tuple[float, float], p_next: tuple[float, float], r: float
+) -> tuple[tuple[float, float], tuple[float, float], float]:
+    u_in, u_out = _unit(corner, p_prev), _unit(corner, p_next)
+    dot = max(-1.0, min(1.0, u_in[0] * u_out[0] + u_in[1] * u_out[1]))
+    alpha = math.acos(dot)
+    d = r / math.tan(alpha / 2)
+    t1 = (corner[0] + d * u_in[0], corner[1] + d * u_in[1])
+    t2 = (corner[0] + d * u_out[0], corner[1] + d * u_out[1])
+    cross = (-u_in[0]) * u_out[1] - (-u_in[1]) * u_out[0]
+    bulge = math.tan((math.pi - alpha) / 4) * (1.0 if cross > 0 else -1.0)
+    return t1, t2, bulge
+
+
+def keyfit(rng: Random, i: int) -> Task:
+    r_pin = rng.choice([2.5, 3.0])
+    r_hole = r_pin + 1.25
+    # Two distinct tilted base plates on the left, each with 3 same-diameter pins in a scalene triangle.
+    base_centers = [(48.0, 128.0), (50.0, 42.0)]
+    base_angles = [float(rng.choice([14, 19, -16, -21])), float(rng.choice([-18, -13, 16, 22]))]
+    bw, bh = 74.0, 56.0
+    # Two clearly different scalene pin triangles (side lengths ~32/42/51 and ~27/37/47).
+    tri_a = [
+        (-22.0 + rng.choice([-1.5, 0.0, 1.5]), -12.0 + rng.choice([-1.5, 0.0, 1.5])),
+        (19.0 + rng.choice([-1.5, 0.0, 1.5]), -9.0 + rng.choice([-1.5, 0.0, 1.5])),
+        (-5.0 + rng.choice([-1.5, 0.0, 1.5]), 15.0 + rng.choice([-1.5, 0.0, 1.5])),
+    ]
+    tri_b = [
+        (-19.0 + rng.choice([-1.5, 0.0, 1.5]), -10.0 + rng.choice([-1.5, 0.0, 1.5])),
+        (17.0 + rng.choice([-1.5, 0.0, 1.5]), -12.0 + rng.choice([-1.5, 0.0, 1.5])),
+        (6.0 + rng.choice([-1.5, 0.0, 1.5]), 14.0 + rng.choice([-1.5, 0.0, 1.5])),
+    ]
+    outline_a = [(-31.0, -21.0), (29.0, -19.0), (31.0, 0.0), (8.0, 24.0), (-21.0, 24.0)]
+    outline_b = [(-29.0, -20.0), (28.0, -21.0), (27.0, 14.0), (13.0, 23.0), (-24.0, 17.0)]
+
+    def world(pt: tuple[float, float], center: tuple[float, float], deg: float) -> tuple[float, float]:
+        q = _rot(pt, deg)
+        return (center[0] + q[0], center[1] + q[1])
+
+    start: list[Step] = []
+    all_pts: list[tuple[float, float]] = []
+    for k, (bc, ba, tri) in enumerate(zip(base_centers, base_angles, (tri_a, tri_b), strict=True)):
+        corners = [
+            world((-bw / 2, -bh / 2), bc, ba),
+            world((bw / 2, -bh / 2), bc, ba),
+            world((bw / 2, bh / 2), bc, ba),
+            world((-bw / 2, bh / 2), bc, ba),
+        ]
+        all_pts += corners
+        start.append({"id": f"base{k}", "cmd": "pline", "closed": True, "vertices": [[*p] for p in corners]})
+        for j, p in enumerate(tri):
+            wp = world(p, bc, ba)
+            start.append({"id": f"pin{k}_{j}", "cmd": "circle", "center": [*wp], "radius": r_pin})
+
+    # Build 6 candidate brackets in a 2x3 tray on the right: 2 true matches, 2 mirror decoys, 2 shifted-hole decoys.
+    slots = [
+        (136.0, 138.0),
+        (216.0, 138.0),
+        (136.0, 74.0),
+        (216.0, 74.0),
+        (136.0, 10.0),
+        (216.0, 10.0),
+    ]
+    rng.shuffle(slots)
+    shift_a = rng.choice([(3.5, -1.5), (-3.5, 2.0)])
+    shift_b = rng.choice([(-3.5, -1.5), (3.5, 2.0)])
+    candidates = [
+        ("match_a", outline_a, tri_a, False, 0),
+        ("mirror_a", [(-x, y) for x, y in outline_a], [(-x, y) for x, y in tri_a], True, -1),
+        ("near_a", outline_a, [tri_a[0], tri_a[1], (tri_a[2][0] + shift_a[0], tri_a[2][1] + shift_a[1])], True, -1),
+        ("match_b", outline_b, tri_b, False, 1),
+        ("mirror_b", [(-x, y) for x, y in outline_b], [(-x, y) for x, y in tri_b], True, -1),
+        ("near_b", outline_b, [tri_b[0], (tri_b[1][0] + shift_b[0], tri_b[1][1] + shift_b[1]), tri_b[2]], True, -1),
+    ]
+    steps: list[Step] = []
+    for (tag, poly, holes, _decoy, target_idx), sc in zip(candidates, slots, strict=True):
+        ang = float(rng.choice([43, 76, 118, 152, -52, -108, -144]))
+        w_poly = [world(p, sc, ang) for p in poly]
+        w_holes = [world(p, sc, ang) for p in holes]
+        all_pts += w_poly
+        start.append({"id": f"{tag}_o", "cmd": "pline", "closed": True, "vertices": [[*p] for p in w_poly]})
+        for j, hp in enumerate(w_holes):
+            start.append({"id": f"{tag}_h{j}", "cmd": "circle", "center": [*hp], "radius": r_hole})
+        if target_idx >= 0:
+            bc, ba = base_centers[target_idx], base_angles[target_idx]
+            handles = [f"@{tag}_o", f"@{tag}_h0", f"@{tag}_h1", f"@{tag}_h2"]
+            rot_deg = ba - ang
+            # Keep rotated intermediate inside view as well.
+            all_pts += [world(p, sc, ba) for p in poly]
+            steps.append({"cmd": "rotate", "handles": handles, "base": [*sc], "angle": rot_deg})
+            steps.append({"cmd": "move", "handles": handles, "delta": [bc[0] - sc[0], bc[1] - sc[1]]})
+
+    xs, ys = [p[0] for p in all_pts], [p[1] for p in all_pts]
+    return Task(
+        id=f"keyfit-{i}",
+        template="keyfit",
+        kind="long",
+        prompt="On the left are two tilted base plates, each carrying three circular mounting pins. On the right "
+        "are six brackets, all lying face-up, each with three circular holes. Exactly two of the six brackets fit "
+        "the two base plates as rigid face-up parts—without flipping (mirroring) or resizing any bracket—so that "
+        "all three holes of each matching bracket are centred on the three pins of its base plate. Move and rotate "
+        "those two matching brackets into place onto their base plates (each bracket's outline and three holes "
+        "together as one rigid piece), leaving no copy behind. Leave the four brackets that do not fit, and both "
+        "base plates and their pins, untouched.",
+        view=around(min(xs) - 4, min(ys) - 4, max(xs) + 4, max(ys) + 4),
+        start=start,
+        steps=steps,
+    )
+
+
+def manifold(rng: Random, i: int) -> Task:
+    width = rng.choice([12, 14])
+    hw = width / 2
+    rad = rng.choice([4.5, 5.0, 5.5])
+    p0 = (float(rng.choice([12, 16, 20])), float(rng.choice([56, 62, 68])))
+    ang1 = math.radians(rng.choice([9, 13, -11, -15]))
+    len1 = float(rng.choice([124, 130, 136]))
+    p1 = (p0[0] + len1 * math.cos(ang1), p0[1] + len1 * math.sin(ang1))
+    ang2 = ang1 + math.radians(rng.choice([44, 51, 57]))
+    len2 = float(rng.choice([58, 64, 70]))
+    p2 = (p1[0] + len2 * math.cos(ang2), p1[1] + len2 * math.sin(ang2))
+
+    d1 = float(rng.choice([40, 44, 48]))
+    j1 = (p0[0] + d1 * math.cos(ang1), p0[1] + d1 * math.sin(ang1))
+    ang_b1 = ang1 - math.radians(rng.choice([58, 66, 74]))
+    b1_len = float(rng.choice([50, 56]))
+    b1 = (j1[0] + b1_len * math.cos(ang_b1), j1[1] + b1_len * math.sin(ang_b1))
+
+    d2 = d1 + float(rng.choice([40, 44]))
+    j2 = (p0[0] + d2 * math.cos(ang1), p0[1] + d2 * math.sin(ang1))
+    ang_b2 = ang1 + math.radians(rng.choice([104, 112, 120]))
+    b2_len = float(rng.choice([48, 54]))
+    b2 = (j2[0] + b2_len * math.cos(ang_b2), j2[1] + b2_len * math.sin(ang_b2))
+
+    s1_top, s1_bot = _offset_seg(p0, p1, +hw), _offset_seg(p0, p1, -hw)
+    s2_top, s2_bot = _offset_seg(p1, p2, +hw), _offset_seg(p1, p2, -hw)
+    b1_r, b1_l = _offset_seg(j1, b1, -hw), _offset_seg(j1, b1, +hw)
+    b2_l, b2_r = _offset_seg(j2, b2, +hw), _offset_seg(j2, b2, -hw)
+
+    c_f1 = _line_inter(s1_bot[0], _unit(*s1_bot), b1_r[0], _unit(*b1_r))
+    c_f2 = _line_inter(b1_l[0], _unit(*b1_l), s1_bot[0], _unit(*s1_bot))
+    c_bend_out = _line_inter(s1_bot[0], _unit(*s1_bot), s2_bot[0], _unit(*s2_bot))
+    c_bend_in = _line_inter(s2_top[0], _unit(*s2_top), s1_top[0], _unit(*s1_top))
+    c_f4 = _line_inter(s1_top[0], _unit(*s1_top), b2_r[0], _unit(*b2_r))
+    c_f3 = _line_inter(b2_l[0], _unit(*b2_l), s1_top[0], _unit(*s1_top))
+
+    f1_a, f1_b, f1_bulge = _fillet_corner(s1_bot[0], c_f1, b1_r[1], rad)
+    f2_a, f2_b, f2_bulge = _fillet_corner(b1_l[1], c_f2, c_bend_out, rad)
+    f5_a, f5_b, f5_bulge = _fillet_corner(s2_top[1], c_bend_in, c_f4, rad)
+    f4_a, f4_b, f4_bulge = _fillet_corner(c_bend_in, c_f4, b2_r[1], rad)
+    f3_a, f3_b, f3_bulge = _fillet_corner(b2_l[1], c_f3, s1_top[0], rad)
+
+    verts: list[object] = [
+        [*s1_bot[0]],
+        {"p": [*f1_a], "bulge": f1_bulge},
+        [*f1_b],
+        [*b1_r[1]],
+        [*b1_l[1]],
+        {"p": [*f2_a], "bulge": f2_bulge},
+        [*f2_b],
+        [*c_bend_out],
+        [*s2_bot[1]],
+        [*s2_top[1]],
+        {"p": [*f5_a], "bulge": f5_bulge},
+        [*f5_b],
+        {"p": [*f4_a], "bulge": f4_bulge},
+        [*f4_b],
+        [*b2_r[1]],
+        [*b2_l[1]],
+        {"p": [*f3_a], "bulge": f3_bulge},
+        [*f3_b],
+        [*s1_top[0]],
+    ]
+    start: list[Step] = [
+        {"id": "s1", "cmd": "line", "points": [[*p0], [*p1]]},
+        {"id": "s2", "cmd": "line", "points": [[*p1], [*p2]]},
+        {"id": "b1", "cmd": "line", "points": [[*j1], [*b1]]},
+        {"id": "b2", "cmd": "line", "points": [[*j2], [*b2]]},
+    ]
+    pts = [s1_bot[0], s1_top[0], b1_r[1], b1_l[1], c_bend_out, s2_bot[1], s2_top[1], b2_r[1], b2_l[1]]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return Task(
+        id=f"manifold-{i}",
+        template="manifold",
+        kind="long",
+        prompt=f"The four lines are the centrelines of a channel network of uniform width {width} mm. Replace them "
+        f"with the finished outer boundary of the channel: every straight run has walls {n(hw)} mm on each side "
+        "of its centreline, every open end is closed straight across perpendicular to its centreline, the interior "
+        "is open through every bend and junction with no crossing lines inside, and every concave (inside) corner "
+        f"where two channel walls meet at a bend or junction is rounded with {a_mm(rad)} radius fillet. Leave the "
+        "outside (convex) bend corner and all eight end-cap corners sharp. Remove all four original centrelines "
+        "when finished.",
+        view=around(min(xs) - 4, min(ys) - 4, max(xs) + 4, max(ys) + 4),
+        start=start,
+        steps=[
+            {"cmd": "pline", "closed": True, "vertices": verts},
+            {"cmd": "erase", "handles": ["@s1", "@s2", "@b1", "@b2"]},
+        ],
+    )
+
+
 PUBLIC: dict[str, Template] = {
-    f.__name__: f for f in (plate, slot, flange, trim, adjust, grid, straggler, match, belt, revisions)
+    f.__name__: f
+    for f in (plate, slot, flange, trim, adjust, grid, straggler, match, belt, revisions, keyfit, manifold)
 }
 
 
