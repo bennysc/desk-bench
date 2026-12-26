@@ -636,18 +636,18 @@ def _window_steps(p1: tuple[float, float], p2: tuple[float, float], wall_t: floa
 
 
 def doorway(rng: Random, i: int) -> Task:
-    """Realistic ~180-shape architectural floor plan: widen a doorway and cascade clearances to affected furniture."""
+    """Realistic ~190-shape labelled architectural floor plan (needs_view=True): widen a doorway and cascade clearances."""
     w_tot, h_tot = 5400.0, 3600.0
-    t_ext, t_int = 220.0, 190.0
-    # Vertical central hallway: x in [2190, 3010] (820 mm clear width), partitions at [2000..2190] and [3010..3200].
-    hx0, hx1 = 2000.0, 2190.0  # left hallway wall
-    hx2, hx3 = 3010.0, 3200.0  # right hallway wall
-    ym0, ym1 = 1790.0, 1980.0  # horizontal wall dividing upper and lower rooms
+    t_ext, t_int = 200.0, 120.0  # realistic 200 mm exterior and 120 mm interior partition walls
+    # Vertical central hallway: x in [2120, 3080] (960 mm clear width), partitions at [2000..2120] and [3080..3200].
+    hx0, hx1 = 2000.0, 2120.0  # left hallway wall
+    hx2, hx3 = 3080.0, 3200.0  # right hallway wall
+    ym0, ym1 = 1820.0, 1940.0  # horizontal wall dividing upper and lower rooms
 
     old_w = float(rng.choice([680, 700, 720]))
     new_w = float(rng.choice([880, 900, 920]))
     min_clear = float(rng.choice([110, 120, 130]))
-    y_hinge = float(rng.choice([1560, 1590, 1620]))
+    y_hinge = float(rng.choice([1580, 1610, 1640]))
     y_latch = y_hinge - old_w
     new_latch = y_hinge - new_w
 
@@ -668,8 +668,7 @@ def doorway(rng: Random, i: int) -> Task:
     def circ(cx: float, cy: float, r: float) -> None:
         start.append({"cmd": "circle", "center": [cx, cy], "radius": r})
 
-    # --- Exterior double-line walls with 5 windows and 1 entry door (bottom of hallway) ---
-    # Bottom wall (y=0 outer, y=220 inner): window left [650..1450], entry door [2260..2940], window right [3750..4550]
+    # --- Exterior double-line walls with 6 windows and 1 entry door (bottom of hallway) ---
     for y in (0.0, t_ext):
         ln(0.0 if y == 0 else t_ext, y, 650.0, y)
         ln(1450.0, y, 2260.0 if y == 0 else hx0, y)
@@ -684,7 +683,6 @@ def doorway(rng: Random, i: int) -> Task:
     start += _window_steps((3750, 0), (4550, 0), t_ext, (0, 1))
     start += _door_steps((2260, t_ext), 680.0, t_ext, "h", +1, +1)
 
-    # Top wall (y=3600 outer, y=3380 inner): windows [650..1450] and [3750..4550]
     for y in (h_tot, h_tot - t_ext):
         ln(0.0 if y == h_tot else t_ext, y, 650.0, y)
         if y == h_tot:
@@ -697,7 +695,6 @@ def doorway(rng: Random, i: int) -> Task:
     start += _window_steps((650, h_tot), (1450, h_tot), t_ext, (0, -1))
     start += _window_steps((3750, h_tot), (4550, h_tot), t_ext, (0, -1))
 
-    # Left exterior wall (x=0 outer, x=220 inner): window in lower-left [650..1350], upper-left [2320..3020]
     for x in (0.0, t_ext):
         ln(x, 0.0 if x == 0 else t_ext, x, 650.0)
         if x == 0:
@@ -709,7 +706,6 @@ def doorway(rng: Random, i: int) -> Task:
     start += _window_steps((0, 650), (0, 1350), t_ext, (1, 0))
     start += _window_steps((0, 2320), (0, 3020), t_ext, (1, 0))
 
-    # Right exterior wall (x=5400 outer, x=5180 inner): window upper-right [2320..3020], lower-right [650..1350]
     for x in (w_tot, w_tot - t_ext):
         ln(x, 0.0 if x == w_tot else t_ext, x, 650.0)
         if x == w_tot:
@@ -721,12 +717,12 @@ def doorway(rng: Random, i: int) -> Task:
     start += _window_steps((w_tot, 650), (w_tot, 1350), t_ext, (-1, 0))
     start += _window_steps((w_tot, 2320), (w_tot, 3020), t_ext, (-1, 0))
 
-    # --- Horizontal room dividers (left & right wings) ---
+    # --- Horizontal room dividers ---
     for y in (ym0, ym1):
         ln(t_ext, y, hx0, y)
         ln(hx3, y, w_tot - t_ext, y)
 
-    # --- Left hallway partition (x=2000, 2190) with 2 doors: lower-left [900..1580], upper-left [2200..2880] ---
+    # --- Left hallway partition (x=2000, 2120) with 2 doors ---
     for x in (hx0, hx1):
         ln(x, t_ext, x, 900.0)
         if x == hx0:
@@ -738,8 +734,7 @@ def doorway(rng: Random, i: int) -> Task:
     start += _door_steps((hx0, 1580.0), 680.0, t_int, "v", -1, -1)
     start += _door_steps((hx0, 2200.0), 680.0, t_int, "v", +1, -1)
 
-    # --- Right hallway partition (x=3010, 3200) with upper-right door [2200..2880] and TARGET lower-right door ---
-    # Target doorway spans y in [y_latch, y_hinge]; wall below target doorway is tagged for trimming!
+    # --- Right hallway partition (x=3080, 3200) with upper-right door and TARGET OFFICE 2 door ---
     ln(hx2, t_ext, hx2, y_latch, sid="wall_l")
     ln(hx3, t_ext, hx3, y_latch, sid="wall_r")
     ln(hx2, y_hinge, hx2, 2200.0)
@@ -750,53 +745,62 @@ def doorway(rng: Random, i: int) -> Task:
     start += _door_steps((hx3, 2200.0), 680.0, t_int, "v", +1, +1)
     start += _door_steps((hx3, y_hinge), old_w, t_int, "v", -1, +1, prefix="td")
 
-    # --- Rich realistic furnishings in the 3 untouched rooms (~90 shapes) ---
-    # 1. Upper-left Kitchen/Break room (x: 220..2000, y: 1980..3380)
-    box(220, 2980, 1820, 3380)  # top counter
-    box(220, 2240, 560, 2980)  # left counter
-    box(660, 3040, 1080, 3320)  # sink outer
-    box(700, 3080, 870, 3280)  # sink basin 1
-    box(900, 3080, 1040, 3280)  # sink basin 2
-    circ(785, 3180, 24)
-    circ(970, 3180, 24)
-    box(1220, 3030, 1640, 3330)  # stove
-    for sx, sy, sr in ((1320, 3110, 55), (1530, 3110, 65), (1320, 3250, 65), (1530, 3250, 50)):
+    # --- Furnishings in the 3 untouched rooms (~95 shapes) ---
+    # Kitchen (upper-left)
+    box(200, 3000, 1820, 3400)
+    box(200, 2240, 560, 3000)
+    box(660, 3060, 1080, 3340)
+    box(700, 3100, 870, 3300)
+    box(900, 3100, 1040, 3300)
+    circ(785, 3200, 24)
+    circ(970, 3200, 24)
+    box(1220, 3050, 1640, 3350)
+    for sx, sy, sr in ((1320, 3130, 55), (1530, 3130, 65), (1320, 3270, 65), (1530, 3270, 50)):
         circ(sx, sy, sr)
         circ(sx, sy, sr * 0.4)
-    box(920, 2120, 1520, 2520)  # break table
+    box(920, 2120, 1520, 2520)
     for cx in (1040, 1220, 1400):
         circ(cx, 2620, 75)
         circ(cx, 2040, 75)
 
-    # 2. Lower-left Lounge/Waiting room (x: 220..2000, y: 220..1790)
-    box(300, 300, 1340, 680)  # main sofa
+    # Lounge (lower-left)
+    box(300, 300, 1340, 680)
     ln(300, 400, 1340, 400)
     ln(640, 400, 640, 680)
     ln(990, 400, 990, 680)
-    box(300, 760, 660, 1340)  # side sofa
+    box(300, 760, 660, 1340)
     ln(400, 760, 400, 1340)
     ln(400, 1050, 660, 1050)
-    box(780, 840, 1320, 1240)  # coffee table
+    box(780, 840, 1320, 1240)
     box(840, 900, 1260, 1180)
-    circ(1640, 460, 110)  # corner round table
+    circ(1640, 460, 110)
     circ(1640, 460, 40)
-    box(1500, 1420, 1880, 1720)  # sideboard
+    box(1500, 1420, 1880, 1740)
 
-    # 3. Upper-right Conference room (x: 3200..5180, y: 1980..3380)
-    box(3660, 2360, 4760, 3000)  # conference table
+    # Conference (upper-right)
+    box(3660, 2360, 4760, 3000)
     box(3740, 2440, 4680, 2920)
     for cx in (3840, 4210, 4580):
-        box(cx - 100, 3050, cx + 100, 3230)  # top chairs
-        box(cx - 100, 2130, cx + 100, 2310)  # bottom chairs
-    box(4830, 2580, 5020, 2780)  # end chair
-    box(4920, 2020, 5140, 2420)  # credenza
-    # Hallway mat & coat rack
+        box(cx - 100, 3050, cx + 100, 3230)
+        box(cx - 100, 2130, cx + 100, 2310)
+    box(4830, 2580, 5020, 2780)
+    box(4920, 2020, 5140, 2420)
+    # Hallway mat & plants
     box(2360, 260, 2860, 520)
     circ(2340, 3220, 70)
     circ(2860, 3220, 70)
 
-    # --- Lower-right Target Office (x: 3200..5180, y: 220..1790) ---
-    # 1. Wall Cabinet A against left wall (x: 3200..3500): sits just clear of OLD latch jamb, crowded by NEW latch jamb!
+    # --- Room labels (stay unchanged) ---
+    start += [
+        {"cmd": "text", "at": [840, 2740], "height": 95, "text": "KITCHEN"},
+        {"cmd": "text", "at": [860, 1520], "height": 95, "text": "LOUNGE"},
+        {"cmd": "text", "at": [2300, 1780], "height": 95, "text": "HALLWAY"},
+        {"cmd": "text", "at": [3780, 2630], "height": 95, "text": "CONFERENCE"},
+        {"cmd": "text", "at": [3960, 600], "height": 95, "text": "OFFICE 2"},
+    ]
+
+    # --- OFFICE 2 (lower-right: x in [3200, 5200], y in [200, 1820]) ---
+    # 1. Wall Cabinet against left wall: clear of OLD latch jamb, crowded by NEW latch jamb!
     cab_h = 280.0
     cab_top = y_latch - float(rng.choice([135, 145, 155]))
     cab_bot = cab_top - cab_h
@@ -804,7 +808,7 @@ def doorway(rng: Random, i: int) -> Task:
     ln(hx3, (cab_bot + cab_top) / 2, hx3 + 300.0, (cab_bot + cab_top) / 2, sid="cab_div")
     dy_cab = (new_latch - min_clear) - cab_top  # negative (moves down)
 
-    # 2. Desk directly across the door swing (spanning y_hinge): crowded by enlarged 90-degree swing arc!
+    # 2. Desk across the door swing: crowded by enlarged 90-degree swing arc!
     desk_w, desk_h = 380.0, 680.0
     desk_x0 = hx3 + old_w + float(rng.choice([135, 145, 155]))
     desk_y0 = y_hinge - 520.0
@@ -812,25 +816,45 @@ def doorway(rng: Random, i: int) -> Task:
     ln(desk_x0 + desk_w / 2, desk_y0 + 100.0, desk_x0 + desk_w / 2, desk_y0 + desk_h - 100.0, sid="desk_div")
     dx_desk = (hx3 + new_w + min_clear) - desk_x0  # positive (moves right)
 
-    # 3. Printer Stand to the right of the Desk: clear before, pushed in a domino cascade when Desk moves right!
+    # 3. Printer Stand to the right of the Desk: domino-pushed when Desk shifts right!
     pr_w, pr_h = 260.0, 360.0
     pr_x0 = desk_x0 + desk_w + float(rng.choice([135, 145, 155]))
     pr_y0 = desk_y0 + 160.0
     box(pr_x0, pr_y0, pr_x0 + pr_w, pr_y0 + pr_h, sid="pr_box")
     ln(pr_x0, pr_y0 + pr_h / 2, pr_x0 + pr_w, pr_y0 + pr_h / 2, sid="pr_div")
     new_desk_x1 = desk_x0 + dx_desk + desk_w
-    dx_pr = (new_desk_x1 + min_clear) - pr_x0  # positive (moves right)
+    dx_pr = (new_desk_x1 + min_clear) - pr_x0
 
-    # 4. Untouched Bookshelf along bottom-right wall (clear of everything even after edits!)
-    box(4160.0, t_ext, 5020.0, t_ext + 260.0)
-    ln(4440.0, t_ext, 4440.0, t_ext + 260.0)
-    ln(4740.0, t_ext, 4740.0, t_ext + 260.0)
+    # 4. Untouched Bookshelf along bottom-right wall (clear of everything even after edits)
+    box(4160.0, t_ext, 5040.0, t_ext + 260.0)
+    ln(4450.0, t_ext, 4450.0, t_ext + 260.0)
+    ln(4750.0, t_ext, 4750.0, t_ext + 260.0)
 
+    zoom_box = around(hx2 - 120.0, t_ext - 40.0, w_tot - t_ext + 60.0, ym0 + 40.0)
     steps: list[Step] = [
+        {"cmd": "view", "p1": zoom_box[0], "p2": zoom_box[1]},
+        {"cmd": "move", "handles": ["@cab_box", "@cab_div"], "delta": [0.0, dy_cab]},
         {"cmd": "move", "handles": ["@td_ljamb"], "delta": [0.0, new_latch - y_latch]},
         {"cmd": "trim", "handle": "@wall_l", "pick": [hx2, (y_latch + new_latch) / 2]},
         {"cmd": "trim", "handle": "@wall_r", "pick": [hx3, (y_latch + new_latch) / 2]},
         {"cmd": "scale", "handles": ["@td_leaf", "@td_arc"], "base": [hx3, y_hinge], "factor": new_w / old_w},
+        {"cmd": "move", "handles": ["@desk_box", "@desk_div"], "delta": [dx_desk, 0.0]},
+        {"cmd": "move", "handles": ["@pr_box", "@pr_div"], "delta": [dx_pr, 0.0]},
+    ]
+    # Second independent route: erase and redraw the wall faces, latch jamb, door leaf and 3-point swing arc directly.
+    ang_m = math.atan2(-1.0, 1.0)
+    other_way: list[Step] = [
+        {"cmd": "erase", "handles": ["@td_ljamb", "@wall_l", "@wall_r", "@td_leaf", "@td_arc"]},
+        {"cmd": "line", "points": [[hx2, t_ext], [hx2, new_latch]]},
+        {"cmd": "line", "points": [[hx3, t_ext], [hx3, new_latch]]},
+        {"cmd": "line", "points": [[hx2, new_latch], [hx3, new_latch]]},
+        {"cmd": "line", "points": [[hx3, y_hinge], [hx3 + new_w, y_hinge]]},
+        {
+            "cmd": "arc",
+            "p1": [hx3, new_latch],
+            "p2": [hx3 + new_w * math.cos(ang_m), y_hinge + new_w * math.sin(ang_m)],
+            "p3": [hx3 + new_w, y_hinge],
+        },
         {"cmd": "move", "handles": ["@cab_box", "@cab_div"], "delta": [0.0, dy_cab]},
         {"cmd": "move", "handles": ["@desk_box", "@desk_div"], "delta": [dx_desk, 0.0]},
         {"cmd": "move", "handles": ["@pr_box", "@pr_div"], "delta": [dx_pr, 0.0]},
@@ -839,30 +863,32 @@ def doorway(rng: Random, i: int) -> Task:
         id=f"doorway-{i}",
         template="doorway",
         kind="long",
-        prompt=f"Widen the doorway between the central hallway and the lower-right room to {n(new_w)} mm by moving "
-        "its latch (non-hinge) jamb, leaving the hinge jamb where it is. Update the door leaf and its 90-degree "
-        "swing arc to match the new width, and trim the wall cleanly to the new opening. Inside the lower-right "
-        f"room, every piece of furniture must keep at least {n(min_clear)} mm of clear space from the doorway "
-        "jambs, from the door's swing path (including the open door leaf), and from every other piece of furniture "
-        "in that room. Move any piece that would be closer than that—straight along its wall or straight away from "
-        "what crowds it—by the minimum distance needed, keeping its size and interior lines intact. Leave every "
-        "other piece of furniture and every other room untouched.",
+        prompt=f"Widen the doorway between HALLWAY and OFFICE 2 to {n(new_w)} mm by moving its latch (non-hinge) "
+        "jamb, leaving the hinge jamb where it is. Update the door leaf and its 90-degree swing arc to match, "
+        f"and trim the wall cleanly to the new opening. Inside OFFICE 2, every piece of furniture must keep at "
+        f"least {n(min_clear)} mm of clear space from the doorway jambs, from the door's swing path (including the "
+        "open door leaf), and from every other piece of furniture in that room. Move any piece that would be "
+        "closer than that—straight along its wall or straight away from what crowds it—by the minimum distance "
+        "needed, keeping its size and interior lines intact. Leave every other piece of furniture, every label, "
+        "and every other room untouched.",
         view=around(0.0, 0.0, w_tot, h_tot),
         start=start,
         steps=steps,
+        other_ways=[other_way],
+        needs_view=True,
     )
 
 
 def motor_swap(rng: Random, i: int) -> Task:
-    """Realistic ~165-shape mechanical drive baseplate: swap to a drawn replacement motor and cascade clearances."""
-    bp_x0, bp_x1 = 38.0, 306.0
-    bp_y0, bp_y1 = 28.0, 240.0
-    y_shaft = float(rng.choice([130, 134, 138]))
-    x_pump_tip = float(rng.choice([166, 170, 174]))
-    gap_c = float(rng.choice([11, 13, 15]))  # coupling gap between motor shaft tip and pump shaft tip
+    """Realistic ~175-shape mechanical drive baseplate (needs_view=True): swap to a drawn replacement motor."""
+    bp_x1 = 326.0
+    bp_y0, bp_y1 = 36.0, 260.0
+    y_shaft = float(rng.choice([144, 148, 152]))
+    x_pump_tip = float(rng.choice([184, 188, 192]))
+    gap_c = float(rng.choice([11, 13, 15]))
     x_old_tip = x_pump_tip - gap_c
 
-    # Old motor geometry (body + shaft pointing right, 4 bolt holes)
+    # Old motor geometry
     l_old, w_old, s_old = 62.0, 52.0, 16.0
     old_x1 = x_old_tip - s_old
     old_x0 = old_x1 - l_old
@@ -870,20 +896,26 @@ def motor_swap(rng: Random, i: int) -> Task:
     old_dx, old_dy, r_old = 20.0, 17.0, 3.5
 
     # Replacement motor geometry (wider and longer, larger holes)
-    l_new = float(rng.choice([80, 84, 88]))
+    l_new = float(rng.choice([84, 88, 92]))
     w_new = float(rng.choice([72, 76]))
     s_new = float(rng.choice([18, 20]))
-    new_dx = float(rng.choice([29, 31]))
+    new_dx = float(rng.choice([30, 32]))
     new_dy = float(rng.choice([25, 27]))
     r_new = 5.0
 
-    # Target placement of replacement motor on baseplate (same shaft axis & exact same coupling gap!)
     new_x1 = x_old_tip - s_new
     new_x0 = new_x1 - l_new
     new_cx = (new_x0 + new_x1) / 2
 
     box_clear = float(rng.choice([14, 16]))
     edge_margin = float(rng.choice([24, 26]))
+
+    # Position initial left baseplate edge so old motor satisfies edge_margin, while new motor violates it by 15..23 mm.
+    old_left_hole_x = old_cx - old_dx
+    bp_x0 = old_left_hole_x - edge_margin - float(rng.choice([4.0, 6.0]))
+    new_left_hole_x = new_cx - new_dx
+    new_bp_x0 = new_left_hole_x - edge_margin
+    dx_edge = new_bp_x0 - bp_x0  # strictly negative (extends left)
 
     start: list[Step] = []
 
@@ -906,7 +938,6 @@ def motor_swap(rng: Random, i: int) -> Task:
         start.append(s)
 
     def motor_outline(cx: float, cy: float, length: float, width: float, shaft_len: float, shaft_r: float = 5.0) -> list[tuple[float, float]]:  # fmt: skip
-        """Closed polyline for motor body with integral protruding shaft on the +X side."""
         x0, x1 = cx - length / 2, cx + length / 2
         y0, y1 = cy - width / 2, cy + width / 2
         return [
@@ -920,93 +951,89 @@ def motor_swap(rng: Random, i: int) -> Task:
             (x0, y1),
         ]
 
-    # --- Baseplate outer boundary (4 separate lines so left edge moves & top/bottom extend cleanly) ---
+    # --- Drawing sheet border & title block (520 x 320 mm sheet) ---
+    sh_x0, sh_y0, sh_x1, sh_y1 = 0.0, 0.0, 520.0, 320.0
+    box(sh_x0, sh_y0, sh_x1, sh_y1)
+    box(sh_x0 + 8.0, sh_y0 + 8.0, sh_x1 - 8.0, sh_y1 - 8.0)
+
+    # --- Baseplate outer boundary (4 separate lines) ---
     ln(bp_x0, bp_y0, bp_x0, bp_y1, sid="bp_l")
     ln(bp_x1, bp_y0, bp_x1, bp_y1)
     ln(bp_x0, bp_y1, bp_x1, bp_y1, sid="bp_t")
     ln(bp_x0, bp_y0, bp_x1, bp_y0, sid="bp_b")
 
-    # 6 baseplate anchor bolts (2 left corners move with left edge; 4 right/mid stay fixed)
+    # 6 anchor bolts (2 left corners move with bp_l)
     anc_off = 15.0
     circ(bp_x0 + anc_off, bp_y1 - anc_off, 5.0, sid="anc_tl")
     circ(bp_x0 + anc_off, bp_y0 + anc_off, 5.0, sid="anc_bl")
-    for ax in ((bp_x0 + bp_x1) / 2 + 12.0, bp_x1 - anc_off):
+    for ax in ((bp_x0 + bp_x1) / 2 + 16.0, bp_x1 - anc_off):
         circ(ax, bp_y1 - anc_off, 5.0)
         circ(ax, bp_y0 + anc_off, 5.0)
 
-    # --- Detailed Driven Pump / Gearbox on the right half of baseplate (~80 shapes) ---
-    # Coupling hub & pump shaft extending left to x_pump_tip
-    box(x_pump_tip, y_shaft - 5.0, x_pump_tip + 22.0, y_shaft + 5.0)  # pump shaft
-    box(x_pump_tip + 8.0, y_shaft - 12.0, x_pump_tip + 18.0, y_shaft + 12.0)  # coupling hub
-    box(x_pump_tip + 22.0, y_shaft - 20.0, x_pump_tip + 40.0, y_shaft + 20.0)  # bearing block
-    # Pump main housing + 9 cooling fins
+    # --- Detailed Driven Pump / Gearbox on the right half of baseplate ---
+    box(x_pump_tip, y_shaft - 5.0, x_pump_tip + 22.0, y_shaft + 5.0)
+    box(x_pump_tip + 8.0, y_shaft - 12.0, x_pump_tip + 18.0, y_shaft + 12.0)
+    box(x_pump_tip + 22.0, y_shaft - 20.0, x_pump_tip + 40.0, y_shaft + 20.0)
     px0, px1 = x_pump_tip + 40.0, x_pump_tip + 106.0
     py0, py1 = y_shaft - 38.0, y_shaft + 38.0
     box(px0, py0, px1, py1)
     for k in range(1, 10):
         fy = py0 + k * (py1 - py0) / 10
         ln(px0 + 6.0, fy, px1 - 6.0, fy)
-    # 4 pump mounting feet + bolt holes
     for fx in (px0 + 12.0, px1 - 12.0):
         for fy in (py0 - 10.0, py1 + 10.0):
             box(fx - 8.0, fy - 7.0, fx + 8.0, fy + 7.0)
             circ(fx, fy, 3.5)
-    # Top discharge flange & 6 bolts
     box(px0 + 16.0, py1 + 18.0, px1 - 16.0, py1 + 30.0)
     for k in range(6):
         circ(px0 + 20.0 + k * 6.5, py1 + 24.0, 1.8)
-    # Protective coupling guard outline & louvers
     box(x_pump_tip - 3.0, y_shaft - 26.0, x_pump_tip + 21.0, y_shaft + 26.0)
     for k in range(1, 5):
         ln(x_pump_tip, y_shaft - 26.0 + k * 10.4, x_pump_tip + 18.0, y_shaft - 26.0 + k * 10.4)
-    # Stiffening rib pockets & nameplate on baseplate
-    box(195.0, bp_y0 + 12.0, 275.0, bp_y0 + 26.0)
-    box(200.0, bp_y0 + 15.0, 270.0, bp_y0 + 23.0)
-    box(205.0, bp_y1 - 28.0, 275.0, bp_y1 - 12.0)  # nameplate
-    for nx in (209.0, 271.0):
+    box(212.0, bp_y0 + 12.0, 292.0, bp_y0 + 26.0)
+    box(217.0, bp_y0 + 15.0, 287.0, bp_y0 + 23.0)
+    box(222.0, bp_y1 - 28.0, 292.0, bp_y1 - 12.0)
+    for nx in (226.0, 288.0):
         for ny in (bp_y1 - 24.0, bp_y1 - 16.0):
             circ(nx, ny, 1.5)
-    # Alignment dowel pins with crosshairs
-    for dx_p, dy_p in ((180.0, bp_y0 + 20.0), (180.0, bp_y1 - 20.0)):
+    for dx_p, dy_p in ((198.0, bp_y0 + 20.0), (198.0, bp_y1 - 20.0)):
         circ(dx_p, dy_p, 3.0)
         ln(dx_p - 5.0, dy_p, dx_p + 5.0, dy_p)
         ln(dx_p, dy_p - 5.0, dx_p, dy_p + 5.0)
 
-    # --- Current Motor mounted on left side of baseplate (5 entities: body+shaft polyline + 4 bolt holes) ---
+    # --- Current Motor mounted on baseplate ---
     old_poly = motor_outline(old_cx, y_shaft, l_old, w_old, s_old)
     start.append({"id": "old_m", "cmd": "pline", "closed": True, "vertices": [[*p] for p in old_poly]})
     old_holes = [(old_cx + sx * old_dx, y_shaft + sy * old_dy) for sx in (-1, 1) for sy in (-1, 1)]
     for k, (hx, hy) in enumerate(old_holes):
         circ(hx, hy, r_old, sid=f"om{k}")
 
-    # --- Two plate accessories: Junction Box above (CROWDED by wider motor!) & Sensor Bracket below (CLEAR!) ---
-    jb_w, jb_h = 52.0, 26.0
+    # --- Junction Box above (CROWDED by wider motor! Slim box with small glands requires zooming to select) ---
+    jb_w, jb_h = 52.0, 14.0
     jb_x0 = old_cx - jb_w / 2
-    jb_y0 = y_shaft + w_old / 2 + box_clear + 2.0  # clear of old motor, violated by wider new motor!
+    jb_y0 = y_shaft + w_old / 2 + box_clear + 2.0
     box(jb_x0, jb_y0, jb_x0 + jb_w, jb_y0 + jb_h, sid="jb_box")
-    circ(jb_x0 + 12.0, jb_y0 + jb_h / 2, 3.5, sid="jb_h0")
-    circ(jb_x0 + jb_w - 12.0, jb_y0 + jb_h / 2, 3.5, sid="jb_h1")
-    dy_jb = (y_shaft + w_new / 2 + box_clear) - jb_y0  # positive (moves up)
+    circ(jb_x0 + 8.0, jb_y0 + jb_h / 2, 1.8, sid="jb_h0")
+    circ(jb_x0 + jb_w - 8.0, jb_y0 + jb_h / 2, 1.8, sid="jb_h1")
+    dy_jb = (y_shaft + w_new / 2 + box_clear) - jb_y0
 
-    # Sensor bracket below motor (remains >= box_clear even after wider replacement motor -> untouched!)
+    # --- Sensor bracket below (stays clear even with larger motor -> untouched) ---
     sb_y1 = y_shaft - w_new / 2 - box_clear - 6.0
     box(old_cx - 22.0, sb_y1 - 20.0, old_cx + 22.0, sb_y1)
     circ(old_cx - 12.0, sb_y1 - 10.0, 3.0)
     circ(old_cx + 12.0, sb_y1 - 10.0, 3.0)
 
-    # --- Reference Detail Box on the right (contains Replacement Motor rotated 180 deg, shaft pointing left!) ---
-    ref_x0, ref_x1 = 336.0, 466.0
-    ref_y0, ref_y1 = 38.0, 236.0
+    # --- Reference Detail Box on right (Replacement Motor rotated 180 deg, shaft pointing left) ---
+    ref_x0, ref_x1 = 358.0, 502.0
+    ref_y0, ref_y1 = 44.0, 276.0
     box(ref_x0, ref_y0, ref_x1, ref_y1)
     box(ref_x0 + 4.0, ref_y0 + 4.0, ref_x1 - 4.0, ref_y1 - 4.0)
-    # Title block cells inside bottom of reference box (~20 shapes)
-    ln(ref_x0 + 4.0, ref_y0 + 34.0, ref_x1 - 4.0, ref_y0 + 34.0)
-    ln(ref_x0 + 4.0, ref_y0 + 19.0, ref_x1 - 4.0, ref_y0 + 19.0)
-    ln(ref_x0 + 52.0, ref_y0 + 4.0, ref_x0 + 52.0, ref_y0 + 34.0)
-    ln(ref_x0 + 92.0, ref_y0 + 4.0, ref_x0 + 92.0, ref_y0 + 34.0)
+    ln(ref_x0 + 4.0, ref_y0 + 38.0, ref_x1 - 4.0, ref_y0 + 38.0)
+    ln(ref_x0 + 4.0, ref_y0 + 20.0, ref_x1 - 4.0, ref_y0 + 20.0)
+    ln(ref_x0 + 56.0, ref_y0 + 4.0, ref_x0 + 56.0, ref_y0 + 38.0)
+    ln(ref_x0 + 100.0, ref_y0 + 4.0, ref_x0 + 100.0, ref_y0 + 38.0)
 
-    # Replacement motor in reference box: shaft points LEFT (180 deg rotated relative to mounted orientation)
-    ref_cx, ref_cy = (ref_x0 + ref_x1) / 2 + 8.0, (ref_y0 + 34.0 + ref_y1) / 2
+    ref_cx, ref_cy = (ref_x0 + ref_x1) / 2 + 8.0, (ref_y0 + 38.0 + ref_y1) / 2
     new_poly_local = motor_outline(0.0, 0.0, l_new, w_new, s_new)
     ref_poly = [(ref_cx - p[0], ref_cy - p[1]) for p in new_poly_local]
     start.append({"id": "new_m", "cmd": "pline", "closed": True, "vertices": [[*p] for p in ref_poly]})
@@ -1014,14 +1041,24 @@ def motor_swap(rng: Random, i: int) -> Task:
     for k, (hx, hy) in enumerate(ref_holes):
         circ(hx, hy, r_new, sid=f"nm{k}")
 
-    # Left baseplate edge extension needed so new motor's left bolt holes stay >= edge_margin from left edge
-    new_left_hole_x = new_cx - new_dx
-    new_bp_x0 = new_left_hole_x - edge_margin
-    dx_edge = new_bp_x0 - bp_x0  # negative (extends left)
+    # Labels on untouched areas
+    start += [
+        {"cmd": "text", "at": [46, 282], "height": 9, "text": "DRIVE BASEPLATE ASSY"},
+        {"cmd": "text", "at": [232, 200], "height": 7, "text": "PUMP"},
+        {"cmd": "text", "at": [368, 256], "height": 7, "text": "NEW MOTOR (REF)"},
+        {"cmd": "text", "at": [366, 52], "height": 6, "text": "SCALE 1:1  MM"},
+    ]
 
+    zoom_left = around(new_bp_x0 - 14.0, bp_y0 - 42.0, old_x1 + 28.0, bp_y1 + 12.0)
+    full_view = around(sh_x0, sh_y0, sh_x1, sh_y1)
     steps: list[Step] = [
+        {"cmd": "view", "p1": zoom_left[0], "p2": zoom_left[1]},
         {"cmd": "erase", "handles": ["@old_m", "@om0", "@om1", "@om2", "@om3"]},
         {"cmd": "move", "handles": ["@jb_box", "@jb_h0", "@jb_h1"], "delta": [0.0, dy_jb]},
+        {"cmd": "move", "handles": ["@bp_l", "@anc_tl", "@anc_bl"], "delta": [dx_edge, 0.0]},
+        {"cmd": "extend", "handle": "@bp_t", "pick": [bp_x0 + 15.0, bp_y1]},
+        {"cmd": "extend", "handle": "@bp_b", "pick": [bp_x0 + 15.0, bp_y0]},
+        {"cmd": "view", "p1": full_view[0], "p2": full_view[1]},
         {
             "id": "cm",
             "cmd": "copy",
@@ -1029,9 +1066,19 @@ def motor_swap(rng: Random, i: int) -> Task:
             "delta": [new_cx - ref_cx, y_shaft - ref_cy],
         },
         {"cmd": "rotate", "handles": ["@cm"], "base": [new_cx, y_shaft], "angle": 180.0},
-        {"cmd": "move", "handles": ["@bp_l", "@anc_tl", "@anc_bl"], "delta": [dx_edge, 0.0]},
-        {"cmd": "extend", "handle": "@bp_t", "pick": [bp_x0 + 15.0, bp_y1]},
-        {"cmd": "extend", "handle": "@bp_b", "pick": [bp_x0 + 15.0, bp_y0]},
+    ]
+    # Second independent route: draw new motor & extended plate edges directly instead of copy/rotate/extend.
+    final_poly = motor_outline(new_cx, y_shaft, l_new, w_new, s_new)
+    final_holes = [(new_cx + sx * new_dx, y_shaft + sy * new_dy) for sx in (-1, 1) for sy in (-1, 1)]
+    other_way: list[Step] = [
+        {"cmd": "erase", "handles": ["@old_m", "@om0", "@om1", "@om2", "@om3", "@bp_l", "@bp_t", "@bp_b"]},
+        {"cmd": "pline", "closed": True, "vertices": [[*p] for p in final_poly]},
+        *({"cmd": "circle", "center": [*p], "radius": r_new} for p in final_holes),
+        {"cmd": "move", "handles": ["@jb_box", "@jb_h0", "@jb_h1"], "delta": [0.0, dy_jb]},
+        {"cmd": "move", "handles": ["@anc_tl", "@anc_bl"], "delta": [dx_edge, 0.0]},
+        {"cmd": "line", "points": [[new_bp_x0, bp_y0], [new_bp_x0, bp_y1]]},
+        {"cmd": "line", "points": [[new_bp_x0, bp_y1], [bp_x1, bp_y1]]},
+        {"cmd": "line", "points": [[new_bp_x0, bp_y0], [bp_x1, bp_y0]]},
     ]
     return Task(
         id=f"motor_swap-{i}",
@@ -1039,7 +1086,7 @@ def motor_swap(rng: Random, i: int) -> Task:
         kind="long",
         prompt="The drive baseplate on the left holds an existing motor coupled to the pump on its right. Replace "
         "that motor (its outline and four mounting holes) with the larger replacement motor shown in the framed "
-        "reference box on the right—keeping the reference box drawing intact. Orient the replacement motor so its "
+        "NEW MOTOR (REF) box on the right—leaving the reference box intact. Orient the replacement motor so its "
         "shaft points right, coaxially aligned with the pump shaft, with the exact same gap between the motor shaft "
         "tip and the pump shaft tip as the old motor had. Then fix every clearance affected on the baseplate: "
         f"(1) every mounted accessory (with its holes) must stay at least {n(box_clear)} mm clear of the new "
@@ -1048,9 +1095,215 @@ def motor_swap(rng: Random, i: int) -> Task:
         "of the baseplate—if the left edge is too close, extend the baseplate's left edge outward by the minimum "
         "distance needed and move the two left corner anchor holes by the same distance so their offset from the "
         "left edge stays unchanged. Leave everything else untouched.",
-        view=around(min(bp_x0, new_bp_x0) - 6.0, bp_y0 - 6.0, ref_x1 + 6.0, bp_y1 + 6.0),
+        view=around(sh_x0, sh_y0, sh_x1, sh_y1),
         start=start,
         steps=steps,
+        other_ways=[other_way],
+        needs_view=True,
+    )
+
+
+def panel_rev(rng: Random, i: int) -> Task:
+    """Realistic ~210-shape industrial control panel layout (needs_view=True): fan upgrade cascading to duct, rail & lamps."""
+    sh_w, sh_h = 800.0, 600.0
+    # Enclosure & inner sub-panel plate on left
+    ex0, ey0, ex1, ey1 = 18.0, 24.0, 566.0, 564.0
+    px0, py0, px1, py1 = 44.0, 50.0, 540.0, 538.0
+
+    # Old fan cutout in upper-left of inner sub-panel
+    old_pitch = float(rng.choice([70, 74]))
+    old_bore_r = 34.0
+    old_screw_r = 2.2
+    m_left = float(rng.choice([28, 32]))
+    m_top = float(rng.choice([28, 32]))
+    old_fx = px0 + m_left + old_pitch / 2
+    old_fy = py1 - m_top - old_pitch / 2
+
+    # Replacement fan cutout (shown in reference box on right): larger bore, wider pitch, larger screws
+    new_pitch = float(rng.choice([102, 108, 114]))
+    new_bore_r = 50.0
+    new_screw_r = 3.0
+    # Same top & left mounting-hole-centre margins from inner sub-panel edges!
+    new_fx = px0 + m_left + new_pitch / 2
+    new_fy = py1 - m_top - new_pitch / 2
+
+    duct_gap = float(rng.choice([18, 22]))
+    lamp_gap = float(rng.choice([20, 24]))
+
+    start: list[Step] = []
+
+    def ln(x1: float, y1: float, x2: float, y2: float, sid: str = "") -> None:
+        s: Step = {"cmd": "line", "points": [[x1, y1], [x2, y2]]}
+        if sid:
+            s["id"] = sid
+        start.append(s)
+
+    def box(x0: float, y0: float, x1: float, y1: float, sid: str = "") -> None:
+        s: Step = {"cmd": "rectang", "p1": [x0, y0], "p2": [x1, y1]}
+        if sid:
+            s["id"] = sid
+        start.append(s)
+
+    def circ(cx: float, cy: float, r: float, sid: str = "") -> None:
+        s: Step = {"cmd": "circle", "center": [cx, cy], "radius": r}
+        if sid:
+            s["id"] = sid
+        start.append(s)
+
+    # Outer sheet & enclosure + sub-panel + 4 studs + hinges + latch
+    box(0.0, 0.0, sh_w, sh_h)
+    box(ex0, ey0, ex1, ey1)
+    box(px0, py0, px1, py1)
+    for sx in (px0 + 10.0, px1 - 10.0):
+        for sy in (py0 + 10.0, py1 - 10.0):
+            circ(sx, sy, 4.0)
+    # Hinges on left, latch on right
+    for hy in (140.0, 440.0):
+        box(ex0 - 10.0, hy - 20.0, ex0, hy + 20.0)
+    box(ex1, 274.0, ex1 + 12.0, 314.0)
+    circ(ex1 + 6.0, 294.0, 3.0)
+
+    # --- Old cooling fan cutout (5 entities: bore + 4 small corner screw holes) ---
+    circ(old_fx, old_fy, old_bore_r, sid="of_bore")
+    for k, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        circ(old_fx + sx * old_pitch / 2, old_fy + sy * old_pitch / 2, old_screw_r, sid=f"of_{k}")
+
+    # --- Vertical wire duct right of fan (CROWDED by larger fan!) ---
+    old_fan_right = old_fx + old_pitch / 2 + old_screw_r
+    new_fan_right = new_fx + new_pitch / 2 + new_screw_r
+    dv_w = 28.0
+    dv_x0 = old_fan_right + duct_gap + float(rng.choice([4.0, 6.0]))  # valid before, crowded by new fan!
+    dv_y0, dv_y1 = 306.0, py1 - 18.0
+    box(dv_x0, dv_y0, dv_x0 + dv_w, dv_y1, sid="dv_box")
+    circ(dv_x0 + dv_w / 2, dv_y0 + 18.0, 3.0, sid="dv_h0")
+    circ(dv_x0 + dv_w / 2, dv_y1 - 18.0, 3.0, sid="dv_h1")
+    dx_duct = (new_fan_right + duct_gap) - dv_x0  # positive (moves right)
+
+    # --- Upper DIN rail to the right of vertical wire duct (must keep exact original gap from duct's right edge!) ---
+    rail_gap = float(rng.choice([16.0, 18.0, 20.0]))
+    r1_x0 = dv_x0 + dv_w + rail_gap
+    r1_x1 = px1 - 24.0
+    r1_y0, r1_y1 = 414.0, 449.0  # standard 35 mm DIN rail!
+    ln(r1_x0, r1_y0, r1_x1, r1_y0, sid="r1_b")
+    ln(r1_x0, r1_y1, r1_x1, r1_y1, sid="r1_t")
+    ln(r1_x0, r1_y0, r1_x0, r1_y1, sid="r1_l")
+    ln(r1_x1, r1_y0, r1_x1, r1_y1)
+    # 5 modular breakers/relays on the right half of Upper DIN rail (clear of left end trimming -> untouched!)
+    mod_x = r1_x1 - 235.0
+    for mw in (36.0, 36.0, 44.0, 44.0, 52.0):
+        box(mod_x, r1_y0 - 24.0, mod_x + mw, r1_y1 + 24.0)
+        for tx in (mod_x + 9.0, mod_x + mw - 9.0):
+            circ(tx, r1_y1 + 14.0, 3.0)
+            circ(tx, r1_y0 - 14.0, 3.0)
+        mod_x += mw + 4.0
+
+    # --- Row of 3 pilot indicator lamps below the fan (CROWDED by larger fan!) ---
+    old_fan_bot = old_fy - old_pitch / 2 - old_screw_r
+    new_fan_bot = new_fy - new_pitch / 2 - new_screw_r
+    lp_h = 34.0
+    lp_y1 = old_fan_bot - lamp_gap - float(rng.choice([4.0, 6.0]))  # valid before, crowded by new fan!
+    lp_y0 = lp_y1 - lp_h
+    lp_x0, lp_x1 = px0 + 20.0, px0 + 136.0
+    box(lp_x0, lp_y0, lp_x1, lp_y1, sid="lp_bar")
+    for k in range(3):
+        circ(lp_x0 + 22.0 + k * 36.0, (lp_y0 + lp_y1) / 2, 8.0, sid=f"lp_{k}")
+    dy_lamp = (new_fan_bot - lamp_gap) - lp_y1  # negative (moves down)
+
+    # --- Rich untouched lower panel details (~120 shapes: slotted horizontal ducts, lower DIN rail + modules) ---
+    for dy0 in (242.0, 66.0):
+        box(px0 + 18.0, dy0, px1 - 18.0, dy0 + 26.0)
+        for fx in range(int(px0 + 30), int(px1 - 26), 16):
+            ln(float(fx), dy0, float(fx), dy0 + 8.0)
+            ln(float(fx), dy0 + 18.0, float(fx), dy0 + 26.0)
+    # Lower DIN rail + 6 terminal/PSU modules
+    r2_y0, r2_y1 = 150.0, 185.0
+    box(px0 + 24.0, r2_y0, px1 - 24.0, r2_y1)
+    mx = px0 + 44.0
+    for mw in (68.0, 56.0, 48.0, 48.0, 54.0, 66.0):
+        box(mx, r2_y0 - 26.0, mx + mw, r2_y1 + 26.0)
+        for tx in (mx + 10.0, mx + mw / 2, mx + mw - 10.0):
+            circ(tx, r2_y1 + 15.0, 3.0)
+            circ(tx, r2_y0 - 15.0, 3.0)
+        mx += mw + 12.0
+
+    # --- Reference Box on the right: NEW FAN F2 ---
+    rf_x0, rf_y0, rf_x1, rf_y1 = 594.0, 260.0, 778.0, 564.0
+    box(rf_x0, rf_y0, rf_x1, rf_y1)
+    box(rf_x0 + 4.0, rf_y0 + 4.0, rf_x1 - 4.0, rf_y1 - 4.0)
+    rf_cx, rf_cy = (rf_x0 + rf_x1) / 2, (rf_y0 + rf_y1) / 2 - 12.0
+    circ(rf_cx, rf_cy, new_bore_r, sid="nf_bore")
+    for k, (sx, sy) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        circ(rf_cx + sx * new_pitch / 2, rf_cy + sy * new_pitch / 2, new_screw_r, sid=f"nf_{k}")
+
+    # Title block in bottom-right corner
+    tb_x0, tb_y0, tb_x1, tb_y1 = 594.0, 24.0, 778.0, 224.0
+    box(tb_x0, tb_y0, tb_x1, tb_y1)
+    for ty in (64.0, 104.0, 144.0, 184.0):
+        ln(tb_x0, ty, tb_x1, ty)
+    ln(tb_x0 + 84.0, tb_y0, tb_x0 + 84.0, 144.0)
+
+    start += [
+        {"cmd": "text", "at": [44, 574], "height": 12, "text": "CONTROL PANEL CP-04"},
+        {"cmd": "text", "at": [616, 538], "height": 11, "text": "NEW FAN F2 (REF)"},
+        {"cmd": "text", "at": [612, 198], "height": 9, "text": "REV C - BACKPLANE"},
+        {"cmd": "text", "at": [612, 158], "height": 8, "text": "UNITS: MM"},
+        {"cmd": "text", "at": [420, 492], "height": 9, "text": "RAIL R1"},
+        {"cmd": "text", "at": [420, 218], "height": 9, "text": "RAIL R2"},
+    ]
+
+    zoom_ul = around(px0 - 12.0, min(lp_y0 + dy_lamp, dv_y0) - 55.0, r1_x0 + dx_duct + 55.0, py1 + 14.0)
+    zoom_ref = around(rf_x0 - 6.0, rf_y0 - 6.0, rf_x1 + 6.0, rf_y1 + 6.0)
+    steps: list[Step] = [
+        {"cmd": "view", "p1": zoom_ul[0], "p2": zoom_ul[1]},
+        {"cmd": "erase", "handles": ["@of_bore", "@of_0", "@of_1", "@of_2", "@of_3"]},
+        {"cmd": "move", "handles": ["@r1_l"], "delta": [dx_duct, 0.0]},
+        {"cmd": "trim", "handle": "@r1_t", "pick": [r1_x0 + dx_duct / 2, r1_y1]},
+        {"cmd": "trim", "handle": "@r1_b", "pick": [r1_x0 + dx_duct / 2, r1_y0]},
+        {"cmd": "move", "handles": ["@dv_box", "@dv_h0", "@dv_h1"], "delta": [dx_duct, 0.0]},
+        {"cmd": "move", "handles": ["@lp_bar", "@lp_0", "@lp_1", "@lp_2"], "delta": [0.0, dy_lamp]},
+        {"cmd": "view", "p1": zoom_ref[0], "p2": zoom_ref[1]},
+        {
+            "cmd": "copy",
+            "handles": ["@nf_bore", "@nf_0", "@nf_1", "@nf_2", "@nf_3"],
+            "delta": [new_fx - rf_cx, new_fy - rf_cy],
+        },
+    ]
+    # Second independent route: draw new fan circles and shortened rail directly instead of copy/trim.
+    other_way: list[Step] = [
+        {"cmd": "erase", "handles": ["@of_bore", "@of_0", "@of_1", "@of_2", "@of_3", "@r1_t", "@r1_b", "@r1_l"]},
+        {"cmd": "circle", "center": [new_fx, new_fy], "radius": new_bore_r},
+        *(
+            {"cmd": "circle", "center": [new_fx + sx * new_pitch / 2, new_fy + sy * new_pitch / 2], "radius": new_screw_r}
+            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ),
+        {"cmd": "move", "handles": ["@dv_box", "@dv_h0", "@dv_h1"], "delta": [dx_duct, 0.0]},
+        {"cmd": "line", "points": [[r1_x0 + dx_duct, r1_y0], [r1_x1, r1_y0]]},
+        {"cmd": "line", "points": [[r1_x0 + dx_duct, r1_y1], [r1_x1, r1_y1]]},
+        {"cmd": "line", "points": [[r1_x0 + dx_duct, r1_y0], [r1_x0 + dx_duct, r1_y1]]},
+        {"cmd": "move", "handles": ["@lp_bar", "@lp_0", "@lp_1", "@lp_2"], "delta": [0.0, dy_lamp]},
+    ]
+    return Task(
+        id=f"panel_rev-{i}",
+        template="panel_rev",
+        kind="long",
+        prompt="Upgrade the cooling fan cutout in the upper-left corner of CONTROL PANEL CP-04 (its central circular "
+        "bore and four corner mounting holes) to the larger fan cutout shown in NEW FAN F2 (REF) on the right, "
+        "leaving the reference box intact. Position the new fan cutout so its top two mounting hole centres keep "
+        "the exact same distance from the top edge of the inner sub-panel, and its left two mounting hole centres "
+        "keep the exact same distance from the left edge of the inner sub-panel, as the old fan's mounting holes "
+        "had. Then fix every clearance affected on the panel: (1) shift the vertical wire duct to the right of the "
+        "fan (with its two mounting holes) straight right by the minimum distance needed so its left edge is at "
+        f"least {n(duct_gap)} mm clear of the new fan's bore and mounting holes; (2) shorten the left end of RAIL R1 "
+        "(to the right of that duct) so it keeps the exact same gap from the vertical duct's right edge as before, "
+        "leaving the rail's right end and all mounted modules untouched; (3) shift the horizontal row of three pilot "
+        "lamps below the fan (its plate and all three circles together) straight down by the minimum distance needed "
+        f"so its top edge is at least {n(lamp_gap)} mm clear of the new fan's bore and mounting holes. Leave "
+        "everything else untouched.",
+        view=around(0.0, 0.0, sh_w, sh_h),
+        start=start,
+        steps=steps,
+        other_ways=[other_way],
+        needs_view=True,
     )
 
 
@@ -1071,6 +1324,7 @@ PUBLIC: dict[str, Template] = {
         manifold,
         doorway,
         motor_swap,
+        panel_rev,
     )
 }
 
