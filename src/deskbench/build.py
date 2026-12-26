@@ -252,8 +252,8 @@ GUI_CHECKS: list[tuple[Setup, tuple[int, int]]] = [("controls", (1920, 1080)), (
 
 
 def gui_checks(task: Task) -> list[tuple[Setup, tuple[int, int]]]:
-    """Both screens, each with the other setup. An app that has only the standard one gets that twice."""
-    return [(s if s in SETUPS[task.app] else "standard", size) for s, size in GUI_CHECKS]
+    """Both screens, each with the other setup. An app that has only one gets that twice."""
+    return [(s if s in SETUPS[task.app] else SETUPS[task.app][0], size) for s, size in GUI_CHECKS]
 
 
 def check_gui(job: tuple[Task, dict[str, Any], Setup, tuple[int, int], str]) -> list[str]:

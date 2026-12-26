@@ -55,6 +55,12 @@ RUN mkdir -p /opt/rustgis && tar -xzf /tmp/app.tar.gz -C /opt/rustgis && F=$(fin
 ENV PYTHONUNBUFFERED=1
 WORKDIR /bench
 
+# QGIS from Ubuntu, which keeps 3.34 for as long as it supports 24.04.
+FROM tools AS qgis
+RUN apt-get update && apt-get install -y --no-install-recommends qgis python3-qgis fonts-open-sans && rm -rf /var/lib/apt/lists/* && dpkg-query -W qgis
+ENV PYTHONUNBUFFERED=1
+WORKDIR /bench
+
 # QCAD's open-source edition, built from source because its downloads carry add-ons on a trial licence. 3.33.1 is the last
 # version whose script bindings are all in this repository.
 FROM ubuntu:24.04 AS qcad-build

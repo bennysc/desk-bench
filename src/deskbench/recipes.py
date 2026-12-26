@@ -52,7 +52,7 @@ def check_all(
     """Every recipe with fresh random values each round. Returns the number of failures."""
 
     m = module(app)
-    setup = setup if setup in SETUPS[app] else "standard"
+    setup = setup if setup in SETUPS[app] else SETUPS[app][0]
 
     def one(cmd: str) -> tuple[str, int, list[str]]:
         bad, n = [], 0

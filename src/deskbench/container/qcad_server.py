@@ -14,15 +14,14 @@ APP = "/opt/qcad"
 SCRIPT = os.path.dirname(os.path.abspath(__file__)) + "/qcad.js"
 
 
-class Qcad:
-    """One running QCAD, with a folder through which it can be asked."""
+class Asked:
+    """A running app with a script of ours inside, and a folder through which that script can be asked."""
 
-    def __init__(self, folder: str, env: dict[str, str], *args: str) -> None:
+    def __init__(self, folder: str, command: list[str], env: dict[str, str], cwd: str) -> None:
         self.dir = folder
         os.makedirs(f"{folder}/ask-here")
         self.log = open(f"{folder}/app.log", "w")
-        command = [f"{APP}/release/qcad-bin", "-allow-multiple-instances", "-locale", "en", *args, "-exec", SCRIPT, f"{folder}/ask-here"]  # fmt: skip
-        self.process = subprocess.Popen(command, env={**env, "LD_LIBRARY_PATH": f"{APP}/release"}, stdout=self.log, stderr=self.log, cwd=APP)  # fmt: skip
+        self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log, cwd=cwd)
 
     def ask(self, what: str, *args: Any, limit: float = 60) -> Any:
         ask, answer = f"{self.dir}/ask-here/ask", f"{self.dir}/ask-here/answer"
@@ -46,6 +45,11 @@ class Qcad:
         return self.process.poll()
 
 
+def qcad(folder: str, env: dict[str, str], *args: str) -> Asked:
+    command = [f"{APP}/release/qcad-bin", "-allow-multiple-instances", "-locale", "en", *args, "-exec", SCRIPT]
+    return Asked(folder, [*command, f"{folder}/ask-here"], {**env, "LD_LIBRARY_PATH": f"{APP}/release"}, APP)
+
+
 class QcadEnv(SolidEnv):
     def __init__(self, size: tuple[int, int], scale: float, fill: bool = True) -> None:
         if scale != 1:
@@ -67,7 +71,7 @@ class QcadEnv(SolidEnv):
             time.sleep(0.05)
         self.ps.append(subprocess.Popen(["openbox", "--config-file", self.window_rules(fill)], env=self.env, **quiet))
         t = time.time()
-        self.app = Qcad(self.dir, self.env)
+        self.app = qcad(self.dir, self.env)
         self.ps.append(self.app.process)
         self.app.ask("windows_ready")
         self.boot = time.time() - t
@@ -86,7 +90,7 @@ class QcadEnv(SolidEnv):
 class QcadServer(SolidServer):
     def __init__(self) -> None:
         super().__init__()
-        self.other: Qcad | None = None
+        self.other: Asked | None = None
 
     def replay(self, parts: list[list[dict[str, Any]]], save: str = "") -> dict[str, Any]:
         """In a second copy of the app that shows no window."""
@@ -95,7 +99,7 @@ class QcadServer(SolidServer):
             shutil.rmtree("/tmp/other", ignore_errors=True)
             os.makedirs(home)
             quiet = {"HOME": home, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "QT_QPA_PLATFORM": "offscreen"}
-            self.other = Qcad("/tmp/other", quiet, "-no-show")
+            self.other = qcad("/tmp/other", quiet, "-no-show")
         made: dict[str, Any] = self.other.ask("replay", parts, save)
         return made
 

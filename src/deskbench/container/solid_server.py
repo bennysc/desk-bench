@@ -64,12 +64,12 @@ class SolidEnv(Env):
         self.f = self.sock.makefile("r")
         self.token, self.boot = TOKEN, time.time() - t
 
-    def window_rules(self, fill: bool) -> str:
-        """The usual window manager, without shortcuts or menus that start other programs."""
+    def window_rules(self, fill: bool, which: str = 'class="*"') -> str:
+        """The usual window manager, without shortcuts or menus that start other programs. `which` windows fill the screen."""
         with open("/etc/xdg/openbox/rc.xml") as f:
             rc = f.read()
         rule = f"<decor>{'no' if fill else 'yes'}</decor><maximized>{'yes' if fill else 'no'}</maximized>"
-        rc = rc.replace("<applications>", f'<applications><application class="*" type="normal">{rule}</application>', 1)
+        rc = rc.replace("<applications>", f'<applications><application {which} type="normal">{rule}</application>', 1)
         rc = re.sub("<titleLayout>.*?</titleLayout>", "<titleLayout>NLMC</titleLayout>", rc)
         rc = re.sub('<action name="Iconify"/>', "", rc)
         rc = re.sub("<keyboard>.*?</keyboard>", "<keyboard></keyboard>", rc, flags=re.S)

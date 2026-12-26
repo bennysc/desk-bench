@@ -20,6 +20,7 @@ APPS = {
     "materialcraft": ("deskbench/materialcraft:app", "material_server.py"),
     "qcad": ("deskbench/qcad:app", "qcad_server.py"),
     "rustgis": ("deskbench/rustgis:app", "gis_server.py"),
+    "qgis": ("deskbench/qgis:app", "qgis_server.py"),
 }
 # standard: the app as it is. controls: typed command names are switched off in the app itself.
 Setup = Literal["standard", "controls"]
@@ -33,10 +34,12 @@ SETUPS: dict[str, tuple[Setup, ...]] = {
     "qcad": ("standard", "controls"),
     # Its command search runs one command at a time and cannot compute. SQL needs a program that is not installed.
     "rustgis": ("standard",),
+    # Python is off: the console, the function editor and macros. So are layers made with SQL.
+    "qgis": ("controls",),
 }
 
 # Here letters are what goes into the cells of a table, so typing them does not mean that a command was typed.
-NO_COMMAND_LINE = {"rustgis"}
+NO_COMMAND_LINE = {"rustgis", "qgis"}
 
 
 class EnvError(RuntimeError):
