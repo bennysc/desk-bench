@@ -18,6 +18,7 @@ APPS = {
     "cadcraft": (os.environ.get("DESKBENCH_IMAGE", "deskbench/cadcraft:app"), "env_server.py"),
     "solidcraft": ("deskbench/solidcraft:app", "solid_server.py"),
     "materialcraft": ("deskbench/materialcraft:app", "material_server.py"),
+    "qcad": ("deskbench/qcad:app", "qcad_server.py"),
 }
 # standard: the app as it is. controls: typed command names are switched off in the app itself.
 Setup = Literal["standard", "controls"]
@@ -27,6 +28,8 @@ SETUPS: dict[str, tuple[Setup, ...]] = {
     "cadcraft": ("standard", "controls"),
     "solidcraft": ("standard",),
     "materialcraft": ("standard",),  # it has no typed commands
+    # controls: the script console and "Run Script" are off. The command line stays, since coordinates are typed there.
+    "qcad": ("standard", "controls"),
 }
 
 

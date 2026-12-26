@@ -46,6 +46,33 @@ RUN mkdir -p /opt/materialcraft && tar -xzf /tmp/app.tar.gz -C /opt/materialcraf
 ENV DO_NOT_TRACK=1 PYTHONUNBUFFERED=1
 WORKDIR /bench
 
+# QCAD's open-source edition, built from source because its downloads carry add-ons on a trial licence. 3.33.1 is the last
+# version whose script bindings are all in this repository.
+FROM ubuntu:24.04 AS qcad-build
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential git ca-certificates qtbase5-dev qtbase5-private-dev \
+      qttools5-dev qttools5-dev-tools libqt5svg5-dev libqt5opengl5-dev qtscript5-dev libqt5xmlpatterns5-dev libgl1-mesa-dev \
+      libglu1-mesa-dev libdbus-1-dev libfontconfig1-dev && rm -rf /var/lib/apt/lists/*
+ARG QCAD_REV=897079c2d11aaa0869f839a6cf5df8a937dbddbe
+WORKDIR /src/qcad
+RUN git init -q . && git remote add origin https://github.com/qcad/qcad.git && git fetch -q --depth 1 origin ${QCAD_REV} && git checkout -q FETCH_HEAD
+# Our only change to the app. Off unless QCAD_CONTROLS_ONLY is set.
+COPY docker/qcad/controls-only.patch /patches/
+RUN git apply --verbose /patches/controls-only.patch
+# The bindings are the same for every Qt 5.15, but the build looks for a folder named after the exact version.
+RUN cd src/3rdparty && V=$(qmake -query QT_VERSION) && D=$(ls -d qt-labs-qtscriptgenerator-5.15.* | sort -V | tail -1) && cp -r $D qt-labs-qtscriptgenerator-$V \
+    && mv qt-labs-qtscriptgenerator-$V/$D.pro qt-labs-qtscriptgenerator-$V/qt-labs-qtscriptgenerator-$V.pro
+RUN qmake -r CONFIG+=release && make -j8 release > /tmp/make.log 2>&1 || (tail -40 /tmp/make.log; exit 1)
+RUN mkdir -p /opt/qcad && cp -r release plugins scripts fonts patterns linetypes libraries themes ts gpl-3.0*.txt LICENSE.txt /opt/qcad/ && rm -f /opt/qcad/release/*.a
+
+FROM tools AS qcad
+RUN apt-get update && apt-get install -y --no-install-recommends libqt5widgets5t64 libqt5printsupport5t64 libqt5svg5 libqt5opengl5t64 libqt5script5 \
+      libqt5scripttools5 libqt5xml5t64 libqt5xmlpatterns5 libqt5sql5t64 libqt5sql5-sqlite libqt5network5t64 libqt5help5 libqt5designer5 libqt5concurrent5t64 \
+      libglu1-mesa && rm -rf /var/lib/apt/lists/*
+COPY --from=qcad-build /opt/qcad /opt/qcad
+ENV PYTHONUNBUFFERED=1
+WORKDIR /bench
+
 # Heavier image, only for the Windows-style and Mac-style desktop tests.
 FROM app AS desktops
 RUN apt-get update && apt-get install -y --no-install-recommends kwin-x11 plasma-desktop plasma-workspace breeze dbus-x11 xfwm4 xfce4-panel xfdesktop4 xfconf plank arc-theme \

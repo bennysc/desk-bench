@@ -1,0 +1,24 @@
+diff --git a/src/core/math/RMath.cpp b/src/core/math/RMath.cpp
+index 925d80f5..370e5c95 100644
+--- a/src/core/math/RMath.cpp
++++ b/src/core/math/RMath.cpp
+@@ -509,6 +509,19 @@ double RMath::eval(const QString& expression, bool* ok) {
+         e.evaluate(mathExt);
+         eInitialized = true;
+     }
++    // Numbers are worked out by a script engine, so a field for a number would also run a program.
++    if (qEnvironmentVariableIsSet("QCAD_CONTROLS_ONLY")) {
++        static const QRegularExpression sum(
++            "^(?:[\\s\\d.,()+*/%-]|(?<=[\\d.])[eE](?=[-+\\d])|\\b(?:Math\\.)?(?:PI|abs|ceil|floor|exp|log|max|min|pow|sqrt|round|sign|"
++            "a?(?:sin|cos|tan)h?|hypot|cbrt|trunc|deg2rad|rad2deg)\\b)*$");
++        if (!sum.match(expr).hasMatch()) {
++            if (ok!=NULL) {
++                *ok = false;
++            }
++            lastError = "only sums are allowed here";
++            return RNANDOUBLE;
++        }
++    }
+     QScriptValue res = e.evaluate(expr);
+ #endif
+ 
