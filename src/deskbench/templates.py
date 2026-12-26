@@ -1307,6 +1307,740 @@ def panel_rev(rng: Random, i: int) -> Task:
     )
 
 
+def _solve_backplane_csp(
+    gw: int,
+    gh: int,
+    fixed_blocked: set[tuple[int, int]],
+    gland: tuple[int, int],
+    bus: tuple[int, int],
+    comps: list[tuple[str, int, int]],
+    max_nodes: int = 15000,
+) -> tuple[list[dict[str, tuple[int, int, int, int]]], int, int]:
+    """Exact bitmask CSP solver proving uniqueness of the control-panel backplane layout."""
+
+    def bit(x: int, y: int) -> int:
+        return 1 << (y * gw + x)
+
+    fixed_mask = 0
+    for fx, fy in fixed_blocked:
+        fixed_mask |= bit(fx, fy)
+
+    nbr = [0] * (gw * gh)
+    for y in range(gh):
+        for x in range(gw):
+            m = 0
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < gw and 0 <= ny < gh:
+                    m |= bit(nx, ny)
+            nbr[y * gw + x] = m
+
+    def u_ok(name: str, x0: int, y0: int, w: int, h: int, cells: tuple[tuple[int, int], ...]) -> bool:
+        if name == "C1":
+            return y0 >= 3 and any(abs(x - bus[0]) + abs(y - bus[1]) <= 1 for x, y in cells)
+        if name == "C2":
+            return y0 + h == gh
+        if name == "C3":
+            return y0 + h <= 4
+        if name == "C4":
+            return y0 == 0
+        if name == "C8":
+            return x0 + w == gw
+        if name == "C9":
+            return x0 == 0
+        return True
+
+    Opt = tuple[int, int, int, int, tuple[tuple[int, int], ...], int, int]
+    cands: list[tuple[str, list[Opt]]] = []
+    for name, w, h in comps:
+        opts: list[Opt] = []
+        for x0 in range(gw - w + 1):
+            for y0 in range(gh - h + 1):
+                cells = tuple((x0 + dx, y0 + dy) for dx in range(w) for dy in range(h))
+                mask = 0
+                adj = 0
+                for cx, cy in cells:
+                    mask |= bit(cx, cy)
+                    adj |= nbr[cy * gw + cx]
+                if mask & fixed_mask:
+                    continue
+                if u_ok(name, x0, y0, w, h, cells):
+                    opts.append((x0, y0, w, h, cells, mask, adj & ~mask))
+        if not opts:
+            return [], 0, 0
+        cands.append((name, opts))
+
+    min_c = min(len(o) for _, o in cands)
+    order = sorted(range(len(comps)), key=lambda idx: len(cands[idx][1]))
+    inv_name = {comps[idx][0]: pos for pos, idx in enumerate(order)}
+
+    def no_touch(a: Opt, b: Opt) -> bool:
+        return all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
+
+    def no_ortho(a: Opt, b: Opt) -> bool:
+        return all(abs(x1 - x2) + abs(y1 - y2) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
+
+    def ortho_touch(a: Opt, b: Opt) -> bool:
+        return any(abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in a[4] for x2, y2 in b[4])
+
+    pair_rules: list[tuple[str, str, Callable[[Opt, Opt], bool]]] = [
+        ("C3", "C1", no_touch),
+        ("C3", "C2", no_touch),
+        ("C6", "C3", ortho_touch),
+        ("C6", "C1", no_touch),
+        ("C7", "C1", ortho_touch),
+        ("C1", "C2", no_ortho),
+        ("C5", "C2", ortho_touch),
+        ("C5", "C3", no_touch),
+    ]
+    pair_ok: dict[tuple[int, int], list[list[list[bool]]]] = {}
+    for a, b, fn in pair_rules:
+        pa, pb = inv_name[a], inv_name[b]
+        oa, ob = cands[order[pa]][1], cands[order[pb]][1]
+        if pa < pb:
+            pair_ok.setdefault((pb, pa), []).append([[fn(xa, xb) for xa in oa] for xb in ob])
+        else:
+            pair_ok.setdefault((pa, pb), []).append([[fn(xa, xb) for xb in ob] for xa in oa])
+
+    compat: list[list[tuple[int, list[list[bool]]]]] = [[] for _ in range(len(comps))]
+    for (cur_s, prev_s), mats in pair_ok.items():
+        n_cur, n_prev = len(mats[0]), len(mats[0][0])
+        merged_m = [[all(m[r][c] for m in mats) for c in range(n_prev)] for r in range(n_cur)]
+        compat[cur_s].append((prev_s, merged_m))
+
+    ordered_opts = [cands[idx][1] for idx in order]
+    n_items = len(comps)
+    orig_bit = bit(*gland)
+    all_mask = (1 << (gw * gh)) - 1
+    solutions: list[dict[str, tuple[int, int, int, int]]] = []
+    chosen = [0] * n_items
+    nodes = 0
+    aborted = False
+
+    def bt(step: int, occ: int) -> None:
+        nonlocal nodes, aborted
+        if len(solutions) >= 2 or aborted:
+            return
+        nodes += 1
+        if nodes > max_nodes:
+            aborted = True
+            return
+        if step == n_items:
+            free = (all_mask ^ occ) | orig_bit
+            vis = orig_bit
+            frontier = orig_bit
+            while frontier:
+                nxt = 0
+                f = frontier
+                while f:
+                    lsb = f & -f
+                    nxt |= nbr[lsb.bit_length() - 1]
+                    f ^= lsb
+                nxt = (nxt & free) & ~vis
+                vis |= nxt
+                frontier = nxt
+            for k in range(n_items):
+                if not (ordered_opts[k][chosen[k]][6] & vis):
+                    return
+            solutions.append({comps[order[k]][0]: ordered_opts[k][chosen[k]][:4] for k in range(n_items)})
+            return
+        opts = ordered_opts[step]
+        rules_here = compat[step]
+        for idx, opt in enumerate(opts):
+            if opt[5] & occ:
+                continue
+            ok = True
+            for prev_s, mat in rules_here:
+                if not mat[idx][chosen[prev_s]]:
+                    ok = False
+                    break
+            if not ok:
+                continue
+            chosen[step] = idx
+            bt(step + 1, occ | opt[5])
+
+    bt(0, fixed_mask)
+    return ([] if aborted else solutions), nodes, min_c
+
+
+def _chassis_poly(x0: float, y0: float, w: float, h: float, tag: str) -> list[list[float]]:
+    """Distinct single-entity notched/chamfered rectangle so same-size modules are visually & geometrically unique."""
+    x1, y1 = x0 + w, y0 + h
+    c = 10.0
+    if tag == "C1":  # top-right chamfer
+        return [[x0, y0], [x1, y0], [x1, y1 - c], [x1 - c, y1], [x0, y1]]
+    if tag == "C2":  # top-left & top-right chamfers
+        return [[x0, y0], [x1, y0], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c]]
+    if tag == "C3":  # bottom-left chamfer
+        return [[x0 + c, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0 + c]]
+    if tag == "C4":  # bottom-right chamfer
+        return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1], [x0, y1]]
+    if tag == "C5":  # top-left chamfer
+        return [[x0, y0], [x1, y0], [x1, y1], [x0 + c, y1], [x0, y1 - c]]
+    if tag == "C6":  # bottom-left & top-right chamfers
+        return [[x0 + c, y0], [x1, y0], [x1, y1 - c], [x1 - c, y1], [x0, y1], [x0, y0 + c]]
+    if tag == "C7":  # top-left & bottom-right chamfers
+        return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1], [x0 + c, y1], [x0, y1 - c]]
+    if tag == "C8":  # right-top & right-bottom chamfers
+        return [[x0, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0, y1]]
+    # C9: left-top & left-bottom chamfers
+    return [[x0 + c, y0], [x1, y0], [x1, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]
+
+
+def backplane(rng: Random, i: int) -> Task:
+    """Multi-rule 6x6 control-panel backplane layout: 9 upright modules with exact solver-proven unique placement."""
+    gw, gh = 6, 6
+    cell = 60.0
+    inset = 6.0
+    comps: list[tuple[str, int, int]] = [
+        ("C1", 2, 2),  # VFD Drive
+        ("C2", 2, 2),  # Transformer
+        ("C3", 3, 1),  # PLC Rack
+        ("C4", 3, 1),  # Terminal Strip
+        ("C5", 1, 2),  # Line Choke
+        ("C6", 2, 1),  # Power Supply
+        ("C7", 2, 1),  # Contactor Bank
+        ("C8", 1, 2),  # Relay Bank
+        ("C9", 1, 2),  # Input Filter
+    ]
+    labels = {
+        "C1": "C1 VFD",
+        "C2": "C2 XFMR",
+        "C3": "C3 PLC",
+        "C4": "C4 TERM",
+        "C5": "C5 CHOK",
+        "C6": "C6 PSU",
+        "C7": "C7 CONT",
+        "C8": "C8 RLY",
+        "C9": "C9 FILT",
+    }
+    while True:
+        gland = (rng.choice([1, 2, 3, 4]), 0)
+        stud1 = (rng.randint(1, 4), rng.randint(1, 4))
+        stud2 = (rng.randint(1, 4), rng.randint(1, 4))
+        bus = (rng.randint(1, 4), rng.choice([4, 5]))
+        if len({gland, stud1, stud2, bus}) < 4:
+            continue
+        sols, nodes, min_c = _solve_backplane_csp(gw, gh, {gland, stud1, stud2}, gland, bus, comps)
+        if len(sols) == 1 and min_c >= 2 and nodes >= 300:
+            sol = sols[0]
+            break
+
+    start: list[Step] = []
+    # Outer enclosure border, hinges, latch, and 6x6 backplane mounting grid
+    bp_w, bp_h = gw * cell, gh * cell
+    start += [
+        {"cmd": "rectang", "p1": [-18.0, -18.0], "p2": [bp_w + 18.0, bp_h + 18.0]},
+        {"cmd": "rectang", "p1": [0.0, 0.0], "p2": [bp_w, bp_h]},
+        {"cmd": "rectang", "p1": [-28.0, 70.0], "p2": [-18.0, 110.0]},
+        {"cmd": "rectang", "p1": [-28.0, 250.0], "p2": [-18.0, 290.0]},
+        {"cmd": "rectang", "p1": [bp_w + 18.0, 160.0], "p2": [bp_w + 30.0, 200.0]},
+    ]
+    for k in range(1, gw):
+        start.append({"cmd": "line", "points": [[k * cell, 0.0], [k * cell, bp_h]]})
+    for k in range(1, gh):
+        start.append({"cmd": "line", "points": [[0.0, k * cell], [bp_w, k * cell]]})
+    for k in range(gw):
+        start.append({"cmd": "text", "at": [k * cell + 25.0, -34.0], "height": 11.0, "text": str(k)})
+    for k in range(gh):
+        start.append({"cmd": "text", "at": [-44.0, k * cell + 24.0], "height": 11.0, "text": str(k)})
+    start.append({"cmd": "text", "at": [64.0, bp_h + 28.0], "height": 13.0, "text": "BACKPLANE (60 MM BAYS)"})
+
+    # Fixed features: ENTRY, 2 STUDs, BUS
+    gx, gy = gland[0] * cell, gland[1] * cell
+    start += [
+        {"cmd": "rectang", "p1": [gx + 8.0, gy + 8.0], "p2": [gx + cell - 8.0, gy + cell - 8.0]},
+        {"cmd": "circle", "center": [gx + 20.0, gy + 20.0], "radius": 5.0},
+        {"cmd": "circle", "center": [gx + 40.0, gy + 20.0], "radius": 5.0},
+        {"cmd": "text", "at": [gx + 10.0, gy + 34.0], "height": 8.5, "text": "ENTRY"},
+    ]
+    for stx, sty in (stud1, stud2):
+        sx, sy = stx * cell, sty * cell
+        start += [
+            {"cmd": "rectang", "p1": [sx + 10.0, sy + 10.0], "p2": [sx + cell - 10.0, sy + cell - 10.0]},
+            {"cmd": "circle", "center": [sx + cell / 2, sy + 20.0], "radius": 5.0},
+            {"cmd": "text", "at": [sx + 13.0, sy + 34.0], "height": 8.5, "text": "STUD"},
+        ]
+    bx, by = bus[0] * cell, bus[1] * cell
+    start += [
+        {"cmd": "circle", "center": [bx + cell / 2, by + cell / 2], "radius": 18.0},
+        {"cmd": "circle", "center": [bx + cell / 2, by + cell / 2], "radius": 11.0},
+        {"cmd": "text", "at": [bx + 17.0, by + 26.0], "height": 8.5, "text": "BUS"},
+    ]
+
+    # Staging tray on the right with all 9 upright modules cleanly spaced and labelled above each module
+    # Slot lower-left corners (clean coordinates so every component is well separated)
+    slots: dict[str, tuple[float, float]] = {
+        "C1": (426.0, 246.0),
+        "C2": (586.0, 246.0),
+        "C5": (746.0, 246.0),
+        "C3": (426.0, 156.0),
+        "C6": (646.0, 156.0),
+        "C8": (806.0, 116.0),
+        "C4": (426.0, 46.0),
+        "C7": (646.0, 46.0),
+        "C9": (806.0, -24.0),
+    }
+    start.append({"cmd": "text", "at": [430.0, bp_h + 28.0], "height": 13.0, "text": "STAGING TRAY (KEEP UPRIGHT)"})
+    steps: list[Step] = []
+    other_way: list[Step] = []
+    erase_ids: list[str] = []
+    for name, w, h in comps:
+        sx, sy = slots[name]
+        pw, ph = w * cell - 2 * inset, h * cell - 2 * inset
+        start.append({"id": name, "cmd": "pline", "closed": True, "vertices": _chassis_poly(sx, sy, pw, ph, name)})
+        start.append({"cmd": "text", "at": [sx, sy + ph + 7.0], "height": 9.5, "text": labels[name]})
+        tx, ty, _, _ = sol[name]
+        dx = tx * cell + inset - sx
+        dy = ty * cell + inset - sy
+        steps.append({"cmd": "move", "handles": [f"@{name}"], "delta": [dx, dy]})
+        other_way.append({"cmd": "copy", "handles": [f"@{name}"], "delta": [dx, dy]})
+        erase_ids.append(f"@{name}")
+    other_way.append({"cmd": "erase", "handles": erase_ids})
+
+    return Task(
+        id=f"backplane-{i}",
+        template="backplane",
+        kind="long",
+        prompt="Move all nine upright electrical modules (C1 through C9) from the staging tray on the right onto "
+        "the 6x6 backplane grid on the left (each bay is 60x60 mm, columns 0 to 5 left-to-right and rows 0 to 5 "
+        "bottom-to-top). Keep every module upright (do not rotate any module) and centre it inside its grid bays "
+        "so it stays inset 6 mm on all four sides from the bay lines (every module is already sized with that 6 mm "
+        "inset). Leave no copies in the staging tray, and leave the enclosure, grid, fixed features, and all labels "
+        "untouched. All of the following engineering rules must hold at once: "
+        "(1) No module may overlap another module, ENTRY, or either STUD (modules may sit on or next to BUS). "
+        "(2) C1 (2x2 VFD) must sit entirely in rows 3 to 5 and must either occupy the BUS bay or share a bay edge with BUS. "
+        "(3) C2 (2x2 XFMR) must touch the top edge (row 5) and must not share a bay edge with C1. "
+        "(4) C3 (3x1 PLC) must sit entirely in rows 0 to 3 and must not touch C1 or C2, not even at a corner. "
+        "(5) C4 (3x1 TERM) must sit along the bottom edge (row 0). "
+        "(6) C5 (1x2 CHOK) must share a bay edge with C2 and must not touch C3, not even at a corner. "
+        "(7) C6 (2x1 PSU) must share a bay edge with C3 and must not touch C1, not even at a corner. "
+        "(8) C7 (2x1 CONT) must share a bay edge with C1. "
+        "(9) C8 (1x2 RLY) must touch the right edge (column 5). "
+        "(10) C9 (1x2 FILT) must touch the left edge (column 0). "
+        "(11) Wiring channel: starting from ENTRY and stepping horizontally or vertically through empty bays "
+        "(bays not occupied by any module or STUD), there must be a connected path reaching at least one empty bay "
+        "that shares a bay edge with every module C1 through C9.",
+        view=around(-52.0, -45.0, 880.0, bp_h + 48.0),
+        start=start,
+        steps=steps,
+        other_ways=[other_way],
+    )
+
+
+def _poly_rotations(
+    cells: list[tuple[int, int]],
+) -> list[tuple[int, int, tuple[tuple[int, int], ...], int]]:
+    """All distinct 90-degree CCW rotations of a polyomino (no flips), normalized to min_x=0, min_y=0."""
+    seen: set[tuple[tuple[int, int], ...]] = set()
+    out: list[tuple[int, int, tuple[tuple[int, int], ...], int]] = []
+    cur = list(cells)
+    for rot_deg in (0, 90, 180, 270):
+        mx, my = min(x for x, _ in cur), min(y for _, y in cur)
+        norm = tuple(sorted((x - mx, y - my) for x, y in cur))
+        if norm not in seen:
+            seen.add(norm)
+            out.append((max(x for x, _ in norm) + 1, max(y for _, y in norm) + 1, norm, rot_deg))
+        cur = [(-y, x) for x, y in cur]
+    return out
+
+
+def _solve_workshop_csp(
+    gw: int,
+    gh: int,
+    fixed_blocked: set[tuple[int, int]],
+    door: tuple[int, int],
+    power: tuple[int, int],
+    items: list[tuple[str, list[tuple[int, int, tuple[tuple[int, int], ...], int]]]],
+    max_nodes: int = 35000,
+) -> tuple[list[dict[str, tuple[int, int, int, int, tuple[tuple[int, int], ...], int]]], int, int]:
+    """Exact bitmask CSP solver proving uniqueness of the rotatable polyomino workshop layout."""
+
+    def bit(x: int, y: int) -> int:
+        return 1 << (y * gw + x)
+
+    fixed_mask = 0
+    for fx, fy in fixed_blocked:
+        fixed_mask |= bit(fx, fy)
+
+    nbr = [0] * (gw * gh)
+    for y in range(gh):
+        for x in range(gw):
+            m = 0
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < gw and 0 <= ny < gh:
+                    m |= bit(nx, ny)
+            nbr[y * gw + x] = m
+
+    def u_ok(name: str, cells: tuple[tuple[int, int], ...]) -> bool:
+        if name == "M1":
+            return any(y == gh - 1 for _, y in cells)
+        if name == "M2":
+            return any(abs(x - power[0]) + abs(y - power[1]) <= 1 for x, y in cells)
+        if name == "M3":
+            return all(y <= 3 for _, y in cells)
+        if name == "M4":
+            return any(x == 0 for x, _ in cells)
+        if name == "M6":
+            return any(y == 0 for _, y in cells)
+        if name == "M8":
+            return any(x == gw - 1 for x, _ in cells)
+        return True
+
+    Opt = tuple[int, int, int, int, tuple[tuple[int, int], ...], int, int, int]
+    cands: list[tuple[str, list[Opt]]] = []
+    for name, shapes in items:
+        opts: list[Opt] = []
+        for w, h, rel, rdeg in shapes:
+            for x0 in range(gw - w + 1):
+                for y0 in range(gh - h + 1):
+                    cells = tuple((x0 + dx, y0 + dy) for dx, dy in rel)
+                    mask = 0
+                    adj = 0
+                    for cx, cy in cells:
+                        mask |= bit(cx, cy)
+                        adj |= nbr[cy * gw + cx]
+                    if mask & fixed_mask:
+                        continue
+                    if u_ok(name, cells):
+                        opts.append((x0, y0, w, h, cells, mask, adj & ~mask, rdeg))
+        if not opts:
+            return [], 0, 0
+        cands.append((name, opts))
+
+    min_c = min(len(o) for _, o in cands)
+    order = sorted(range(len(items)), key=lambda idx: len(cands[idx][1]))
+    inv_name = {items[idx][0]: pos for pos, idx in enumerate(order)}
+
+    def no_touch(a: Opt, b: Opt) -> bool:
+        return all(max(abs(x1 - x2), abs(y1 - y2)) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
+
+    def no_ortho(a: Opt, b: Opt) -> bool:
+        return all(abs(x1 - x2) + abs(y1 - y2) >= 2 for x1, y1 in a[4] for x2, y2 in b[4])
+
+    def ortho_touch(a: Opt, b: Opt) -> bool:
+        return any(abs(x1 - x2) + abs(y1 - y2) == 1 for x1, y1 in a[4] for x2, y2 in b[4])
+
+    pair_rules: list[tuple[str, str, Callable[[Opt, Opt], bool]]] = [
+        ("M3", "M1", no_touch),
+        ("M3", "M2", no_touch),
+        ("M3", "M7", no_touch),
+        ("M5", "M1", ortho_touch),
+        ("M7", "M4", ortho_touch),
+        ("M8", "M5", ortho_touch),
+        ("M4", "M2", no_ortho),
+    ]
+    pair_ok: dict[tuple[int, int], list[list[list[bool]]]] = {}
+    for a, b, fn in pair_rules:
+        pa, pb = inv_name[a], inv_name[b]
+        oa, ob = cands[order[pa]][1], cands[order[pb]][1]
+        if pa < pb:
+            pair_ok.setdefault((pb, pa), []).append([[fn(xa, xb) for xa in oa] for xb in ob])
+        else:
+            pair_ok.setdefault((pa, pb), []).append([[fn(xa, xb) for xb in ob] for xa in oa])
+
+    compat: list[list[tuple[int, list[list[bool]]]]] = [[] for _ in range(len(items))]
+    for (cur_s, prev_s), mats in pair_ok.items():
+        n_cur, n_prev = len(mats[0]), len(mats[0][0])
+        merged_m = [[all(m[r][c] for m in mats) for c in range(n_prev)] for r in range(n_cur)]
+        compat[cur_s].append((prev_s, merged_m))
+
+    ordered_opts = [cands[idx][1] for idx in order]
+    n_items = len(items)
+    orig_bit = bit(*door)
+    all_mask = (1 << (gw * gh)) - 1
+    sols: list[dict[str, tuple[int, int, int, int, tuple[tuple[int, int], ...], int]]] = []
+    chosen = [0] * n_items
+    nodes = 0
+    aborted = False
+
+    def bt(step: int, occ: int) -> None:
+        nonlocal nodes, aborted
+        if len(sols) >= 2 or aborted:
+            return
+        nodes += 1
+        if nodes > max_nodes:
+            aborted = True
+            return
+        if step == n_items:
+            free = (all_mask ^ occ) | orig_bit
+            vis = orig_bit
+            frontier = orig_bit
+            while frontier:
+                nxt = 0
+                f = frontier
+                while f:
+                    lsb = f & -f
+                    nxt |= nbr[lsb.bit_length() - 1]
+                    f ^= lsb
+                nxt = (nxt & free) & ~vis
+                vis |= nxt
+                frontier = nxt
+            for k in range(n_items):
+                if not (ordered_opts[k][chosen[k]][6] & vis):
+                    return
+            sols.append(
+                {
+                    items[order[k]][0]: (
+                        ordered_opts[k][chosen[k]][0],
+                        ordered_opts[k][chosen[k]][1],
+                        ordered_opts[k][chosen[k]][2],
+                        ordered_opts[k][chosen[k]][3],
+                        ordered_opts[k][chosen[k]][4],
+                        ordered_opts[k][chosen[k]][7],
+                    )
+                    for k in range(n_items)
+                }
+            )
+            return
+        opts = ordered_opts[step]
+        rules_here = compat[step]
+        for idx, opt in enumerate(opts):
+            if opt[5] & occ:
+                continue
+            ok = True
+            for prev_s, mat in rules_here:
+                if not mat[idx][chosen[prev_s]]:
+                    ok = False
+                    break
+            if not ok:
+                continue
+            chosen[step] = idx
+            bt(step + 1, occ | opt[5])
+
+    bt(0, fixed_mask)
+    return ([] if aborted else sols), nodes, min_c
+
+
+def _machine_poly(tag: str, cell: float, inset: float) -> list[tuple[float, float]]:
+    """Local outline polygon (mm) of each workshop machine, inset from 1000 mm grid bay boundaries."""
+    c, d = cell, inset
+    ch = 180.0
+    if tag == "M1":  # 2x2 Mill
+        return [(d, d), (2 * c - d, d), (2 * c - d, 2 * c - d), (d, 2 * c - d)]
+    if tag == "M2":  # 4-cell L Lathe: (0,0),(1,0),(2,0),(0,1)
+        return [(d, d), (3 * c - d, d), (3 * c - d, c - d), (c - d, c - d), (c - d, 2 * c - d), (d, 2 * c - d)]
+    if tag == "M3":  # 4-cell T CMM: (0,0),(1,0),(2,0),(1,1)
+        return [
+            (d, d),
+            (3 * c - d, d),
+            (3 * c - d, c - d),
+            (2 * c - d, c - d),
+            (2 * c - d, 2 * c - d),
+            (c + d, 2 * c - d),
+            (c + d, c - d),
+            (d, c - d),
+        ]
+    if tag == "M4":  # 3-cell L Welder: (0,0),(1,0),(0,1)
+        return [(d, d), (2 * c - d, d), (2 * c - d, c - d), (c - d, c - d), (c - d, 2 * c - d), (d, 2 * c - d)]
+    if tag == "M5":  # 3x1 Band Saw
+        return [(d, d), (3 * c - d, d), (3 * c - d, c - d), (d, c - d)]
+    if tag == "M6":  # 3-cell L Parts Wash (distinct chamfer at inner-bottom corner)
+        return [
+            (d + ch, d),
+            (2 * c - d, d),
+            (2 * c - d, c - d),
+            (c - d, c - d),
+            (c - d, 2 * c - d),
+            (d, 2 * c - d),
+            (d, d + ch),
+        ]
+    if tag == "M7":  # 2x1 Compressor
+        return [(d, d), (2 * c - d, d), (2 * c - d, c - d), (d, c - d)]
+    # M8: 2x1 Tool Rack (all 4 corners chamfered -> distinct from M7 and 180-deg rotationally invariant!)
+    return [
+        (d + ch, d),
+        (2 * c - d - ch, d),
+        (2 * c - d, d + ch),
+        (2 * c - d, c - d - ch),
+        (2 * c - d - ch, c - d),
+        (d + ch, c - d),
+        (d, c - d - ch),
+        (d, d + ch),
+    ]
+
+
+def workshop(rng: Random, i: int) -> Task:
+    """Multi-rule 6x6 CNC workshop layout: 8 rotatable L/T/rect machines with exact solver-proven unique placement."""
+    gw, gh = 6, 6
+    cell = 1000.0
+    inset = 100.0
+    base_cells: dict[str, list[tuple[int, int]]] = {
+        "M1": [(0, 0), (1, 0), (0, 1), (1, 1)],
+        "M2": [(0, 0), (1, 0), (2, 0), (0, 1)],
+        "M3": [(0, 0), (1, 0), (2, 0), (1, 1)],
+        "M4": [(0, 0), (1, 0), (0, 1)],
+        "M5": [(0, 0), (1, 0), (2, 0)],
+        "M6": [(0, 0), (1, 0), (0, 1)],
+        "M7": [(0, 0), (1, 0)],
+        "M8": [(0, 0), (1, 0)],
+    }
+    labels = {
+        "M1": "M1 MILL",
+        "M2": "M2 LATHE",
+        "M3": "M3 CMM",
+        "M4": "M4 WELD",
+        "M5": "M5 SAW",
+        "M6": "M6 WASH",
+        "M7": "M7 COMP",
+        "M8": "M8 RACK",
+    }
+    items = [(k, _poly_rotations(v)) for k, v in base_cells.items()]
+    while True:
+        door = (rng.choice([1, 2, 3, 4]), 0)
+        col = (rng.randint(1, 4), rng.randint(1, 4))
+        elec = (5, rng.randint(1, 4))
+        power = (rng.randint(1, 4), rng.choice([4, 5]))
+        if len({door, col, elec, power}) < 4:
+            continue
+        sols, nodes, min_c = _solve_workshop_csp(gw, gh, {door, col, elec}, door, power, items)
+        if len(sols) != 1 or min_c < 3 or nodes < 800:
+            continue
+        sol = sols[0]
+        # Keep oracle within 60 actions (<= 4 machines need rotation from their catalog orientation).
+        n_rot = sum(1 for m in base_cells if sol[m][5] != 0)
+        if n_rot <= 4:
+            break
+
+    start: list[Step] = []
+    fw, fh = gw * cell, gh * cell
+    # Double-line workshop outer walls & 6x6 floor bay grid
+    start += [
+        {"cmd": "rectang", "p1": [-220.0, -220.0], "p2": [fw + 220.0, fh + 220.0]},
+        {"cmd": "rectang", "p1": [0.0, 0.0], "p2": [fw, fh]},
+    ]
+    for k in range(1, gw):
+        start.append({"cmd": "line", "points": [[k * cell, 0.0], [k * cell, fh]]})
+    for k in range(1, gh):
+        start.append({"cmd": "line", "points": [[0.0, k * cell], [fw, k * cell]]})
+    for k in range(gw):
+        start.append({"cmd": "text", "at": [k * cell + 420.0, -480.0], "height": 180.0, "text": str(k)})
+    for k in range(gh):
+        start.append({"cmd": "text", "at": [-640.0, k * cell + 400.0], "height": 180.0, "text": str(k)})
+    start.append({"cmd": "text", "at": [950.0, fh + 380.0], "height": 220.0, "text": "WORKSHOP FLOOR (1000 MM BAYS)"})
+
+    # Fixed features: DOOR (with architectural 90-deg swing arc), COL, ELEC, PWR
+    dx_d, dy_d = door[0] * cell, door[1] * cell
+    mid_arc = (dx_d + 850.0 * math.cos(math.pi / 4), dy_d + 850.0 * math.sin(math.pi / 4))
+    start += [
+        {"cmd": "line", "points": [[dx_d + 60.0, dy_d], [dx_d + 60.0, dy_d + 850.0]]},
+        {"cmd": "arc", "p1": [dx_d + 910.0, dy_d], "p2": [mid_arc[0] + 60.0, mid_arc[1]], "p3": [dx_d + 60.0, dy_d + 850.0]},
+        {"cmd": "text", "at": [dx_d + 180.0, dy_d + 360.0], "height": 150.0, "text": "DOOR"},
+    ]
+    cx_c, cy_c = col[0] * cell, col[1] * cell
+    start += [
+        {"cmd": "rectang", "p1": [cx_c + 120.0, cy_c + 120.0], "p2": [cx_c + cell - 120.0, cy_c + cell - 120.0]},
+        {"cmd": "line", "points": [[cx_c + 120.0, cy_c + 120.0], [cx_c + cell - 120.0, cy_c + cell - 120.0]]},
+        {"cmd": "text", "at": [cx_c + 240.0, cy_c + 440.0], "height": 150.0, "text": "COL"},
+    ]
+    ex_e, ey_e = elec[0] * cell, elec[1] * cell
+    start += [
+        {"cmd": "rectang", "p1": [ex_e + 120.0, ey_e + 120.0], "p2": [ex_e + cell - 120.0, ey_e + cell - 120.0]},
+        {"cmd": "text", "at": [ex_e + 200.0, ey_e + 420.0], "height": 150.0, "text": "ELEC"},
+    ]
+    px_p, py_p = power[0] * cell, power[1] * cell
+    start += [
+        {"cmd": "circle", "center": [px_p + cell / 2, py_p + cell / 2], "radius": 280.0},
+        {"cmd": "circle", "center": [px_p + cell / 2, py_p + cell / 2], "radius": 180.0},
+        {"cmd": "text", "at": [px_p + 250.0, py_p + 430.0], "height": 150.0, "text": "PWR"},
+    ]
+
+    # Staging area on the right: spacious slots so rotating any machine in place never collides with neighbors!
+    slots: dict[str, tuple[float, float]] = {
+        "M1": (7400.0, 4000.0),
+        "M2": (10600.0, 4000.0),
+        "M3": (7400.0, 1400.0),
+        "M4": (11400.0, 1400.0),
+        "M5": (7400.0, -500.0),
+        "M6": (11400.0, -1000.0),
+        "M7": (14600.0, 4400.0),
+        "M8": (14600.0, 2200.0),
+    }
+    start.append({"cmd": "text", "at": [7500.0, fh + 580.0], "height": 220.0, "text": "STAGING AREA (ROTATE 90 DEG, NO FLIP)"})
+
+    steps: list[Step] = []
+    other_way: list[Step] = []
+    erase_ids: list[str] = []
+    all_pts: list[tuple[float, float]] = [(-680.0, -560.0), (fw + 260.0, fh + 650.0)]
+
+    for name, bcells in base_cells.items():
+        sx, sy = slots[name]
+        poly = _machine_poly(name, cell, inset)
+        w0 = max(x for x, _ in bcells) + 1
+        h0 = max(y for _, y in bcells) + 1
+        # Pivot at local center of the machine's bounding box so rotating in place stays compact!
+        piv_loc = (w0 * cell / 2, h0 * cell / 2)
+        piv_w = (sx + piv_loc[0], sy + piv_loc[1])
+        w_poly = [(sx + x, sy + y) for x, y in poly]
+        all_pts += w_poly
+        start.append({"id": name, "cmd": "pline", "closed": True, "vertices": [[*p] for p in w_poly]})
+        start.append({"cmd": "text", "at": [sx + 100.0, sy + h0 * cell + 120.0], "height": 160.0, "text": labels[name]})
+
+        tx, ty, _, _, _, rdeg = sol[name]
+        # Compute exact bounding box lower-left after rotating around piv_w by rdeg CCW!
+        rot_corners = []
+        for cx, cy in bcells:
+            for ox_c in (cx * cell, (cx + 1) * cell):
+                for oy_c in (cy * cell, (cy + 1) * cell):
+                    q = _rot((ox_c - piv_loc[0], oy_c - piv_loc[1]), float(rdeg))
+                    rot_corners.append((piv_w[0] + q[0], piv_w[1] + q[1]))
+        min_rx = min(p[0] for p in rot_corners)
+        min_ry = min(p[1] for p in rot_corners)
+        dx = tx * cell - min_rx
+        dy = ty * cell - min_ry
+
+        if rdeg != 0:
+            rot_poly_w = [
+                (piv_w[0] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[0], piv_w[1] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[1])
+                for x, y in poly
+            ]
+            all_pts += rot_poly_w
+            steps.append({"cmd": "rotate", "handles": [f"@{name}"], "base": [*piv_w], "angle": float(rdeg)})
+        steps.append({"cmd": "move", "handles": [f"@{name}"], "delta": [dx, dy]})
+
+        # Second independent route: redraw the final rotated+translated machine directly and erase the staging copy.
+        final_poly = [
+            [
+                piv_w[0] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[0] + dx,
+                piv_w[1] + _rot((x - piv_loc[0], y - piv_loc[1]), float(rdeg))[1] + dy,
+            ]
+            for x, y in poly
+        ]
+        other_way.append({"cmd": "pline", "closed": True, "vertices": final_poly})
+        erase_ids.append(f"@{name}")
+    other_way.append({"cmd": "erase", "handles": erase_ids})
+
+    xs, ys = [p[0] for p in all_pts], [p[1] for p in all_pts]
+    return Task(
+        id=f"workshop-{i}",
+        template="workshop",
+        kind="long",
+        prompt="Place all eight machines (M1 through M8) from the staging area on the right onto the 6x6 workshop "
+        "floor grid on the left (each bay is 1000x1000 mm, columns 0 to 5 left-to-right and rows 0 to 5 "
+        "bottom-to-top). Any machine may be rotated in 90-degree steps in the plane, but must NOT be mirror-flipped "
+        "or resized. Align each machine onto its grid bays so every outer edge stays inset 100 mm from the bay "
+        "lines (every machine is already drawn with that 100 mm inset). Leave no copies in the staging area, and "
+        "leave the walls, grid, fixed features, and all labels untouched. All of the following rules must hold at once: "
+        "(1) No machine may overlap another machine, DOOR, COL, or ELEC (machines may occupy or touch PWR). "
+        "(2) M1 (2x2 MILL) must touch the top wall (at least one bay in row 5). "
+        "(3) M2 (4-bay L LATHE) must either occupy PWR or share a bay edge with PWR, and must not share a bay edge with M4. "
+        "(4) M3 (4-bay T CMM) must sit entirely in rows 0 to 3, and must not touch M1, M2, or M7, not even at a corner. "
+        "(5) M4 (3-bay L WELD) must touch the left wall (at least one bay in column 0). "
+        "(6) M5 (3x1 SAW) must share a bay edge with M1. "
+        "(7) M6 (3-bay L WASH) must touch the bottom wall (at least one bay in row 0). "
+        "(8) M7 (2x1 COMP) must share a bay edge with M4. "
+        "(9) M8 (2x1 RACK) must touch the right wall (at least one bay in column 5) and share a bay edge with M5. "
+        "(10) Walkable aisle: starting at DOOR and stepping horizontally or vertically through empty bays "
+        "(not occupied by any machine, COL, or ELEC), there must be a connected path reaching at least one empty "
+        "bay that shares a bay edge with every machine M1 through M8.",
+        view=around(min(xs) - 200.0, min(ys) - 200.0, max(xs) + 300.0, max(ys) + 300.0),
+        start=start,
+        steps=steps,
+        other_ways=[other_way],
+    )
+
+
 PUBLIC: dict[str, Template] = {
     f.__name__: f
     for f in (
@@ -1325,6 +2059,8 @@ PUBLIC: dict[str, Template] = {
         doorway,
         motor_swap,
         panel_rev,
+        backplane,
+        workshop,
     )
 }
 
