@@ -73,7 +73,16 @@ fixing only the blur scored 0.05, because colour dominates the measure.
 Random clicking passes none of the four tasks we tried it on. Typed commands work in the standard setup and do nothing in controls
 only. The answer is nowhere in the container the app runs in.
 
+**Cheap trials through command-line agents.** `deskbench try` gives a draft task to Claude Code and Antigravity on a
+subscription, with only our mouse, keyboard and screenshots, and reports what each failure suggests. First
+use: the four harder tasks with typed commands off. Sonnet and Helium solved all four. Haiku solved three.
+So they are harder than the first twelve, and still not hard.
+
 ### Bugs in our own harness
+- We never told models the 0.01 mm tolerance. Haiku lost the belt task by rounding to two decimals, 0.05 mm out.
+  The tolerance is now in the instructions.
+- The check for forbidden tools compared paths as text, so two good Helium runs were marked as void because of
+  forward slashes.
 - Requests in the middle of a task went out whenever anything changed, so they piled up. The third one also
   waited for a hole in a place it had already left. Sonnet did everything it was asked and was still marked
   as failed. The oracle missed it because it works through requests in order, however early they come. A
