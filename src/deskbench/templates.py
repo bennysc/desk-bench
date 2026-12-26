@@ -679,6 +679,145 @@ def sideview(rng: Random, i: int) -> Task:
     )
 
 
+FANS = {"F56": 56.0, "F72": 72.0, "F92": 92.0}
+PLAIN = ("lamp", "switch", "meter")  # few shapes each
+BUSY = ("grille", "socket", "keypad")
+
+
+def device(kind: str, x: float, y: float, tag: str = "") -> tuple[float, float, list[Step]]:
+    """One device on a panel door, with its lower-left corner at x,y: how wide, how high, and its shapes."""
+
+    def box(x0: float, y0: float, w: float, h: float) -> Step:
+        return {"cmd": "rectang", "p1": [x + x0, y + y0], "p2": [x + x0 + w, y + y0 + h]}
+
+    def hole(x0: float, y0: float, r: float) -> Step:
+        return {"cmd": "circle", "center": [x + x0, y + y0], "radius": r}
+
+    if kind in FANS:
+        w = h = FANS[kind]
+        inner = [hole(w / 2, w / 2, w / 2 - 12), *(hole(a, b, 2.25) for a in (5.5, w - 5.5) for b in (5.5, w - 5.5))]
+    elif kind == "lamp":
+        w, h, inner = 40, 40, [hole(20, 20, 10)]
+    elif kind == "switch":
+        w, h, inner = 50, 76, [hole(25, 24, 7), hole(25, 52, 7)]
+    elif kind == "meter":
+        w, h, inner = 72, 72, [box(11, 11, 50, 50)]
+    elif kind == "grille":
+        w, h, inner = 66, 64, [box(10, 9.5 + 7 * k, 46, 3) for k in range(7)]
+    elif kind == "socket":
+        w, h = 84, 40
+        inner = [hole(8, 20, 2.5), hole(76, 20, 2.5), *(hole(18 + 8 * k, b, 1.5) for k in range(7) for b in (14, 26))]
+    else:  # keypad
+        w, h, inner = 64, 76, [box(8 + 18 * c, 6 + 17 * q, 12, 12) for c in range(3) for q in range(4)]
+    shapes = [box(0, 0, w, h), *inner]
+    for k, shape in enumerate(shapes if tag else []):
+        shape["id"] = f"{tag}{k}"
+    return w, h, shapes
+
+
+def panel(rng: Random, i: int) -> Task:
+    """A control-panel door with rows of devices. One fan is swapped for another size, and what depends on it follows."""
+    x0, y0, edge, pitch, tall = 40.0, 40.0, 30.0, 98.0, 76.0
+    gap, rows, old = rng.choice([14, 16, 18]), 3, "F72"
+    new = rng.choice(["F56", "F92"])
+    grow = FANS[new] - FANS[old]
+    fan_row = rng.randrange(rows)
+    before = [rng.choice(PLAIN + BUSY) for _ in range(rng.choice([1, 2]))]
+    after = [rng.choice(PLAIN) for _ in range(2)]
+    start: list[Step] = []
+    ends: dict[int, float] = {}  # where each row stops
+    fan_at, moved = 0.0, []
+    for row in [fan_row, *(k for k in range(rows) if k != fan_row)]:
+        middle = y0 + edge + tall / 2 + pitch * (rows - 1 - row)  # row A is at the top
+        start.append({"cmd": "text", "at": [x0 - 24, middle - 5], "text": "ABC"[row], "height": 10})
+        x = x0 + edge
+        if row == fan_row:
+            for k, kind in enumerate([*before, old, *after]):
+                tag = "f" if kind == old else f"n{k}_" if k > len(before) else ""
+                w, h, shapes = device(kind, x, middle - device(kind, 0, 0)[1] / 2, tag)
+                fan_at = x if kind == old else fan_at
+                moved += [f"@{s['id']}" for s in shapes] if tag.startswith("n") else []
+                start += shapes
+                x += w + gap
+        else:
+            while True:
+                kind = rng.choice(PLAIN + BUSY + BUSY + ("F56",))
+                w, h, shapes = device(kind, x, middle - device(kind, 0, 0)[1] / 2)
+                if x + w > ends[fan_row] + min(grow, 0):
+                    break
+                start += shapes
+                x += w + gap
+        ends[row] = x - gap
+    # The fan's row is the longest, and sets how wide the door is.
+    right, top = ends[fan_row] + edge, y0 + 2 * edge + tall + pitch * (rows - 1)
+    start.append({"id": "door", "cmd": "rectang", "p1": [x0, y0], "p2": [right, top]})
+    for k, (hx, hy) in enumerate(
+        [(x0 + 11, y0 + 11), (x0 + 11, top - 11), (right - 11, y0 + 11), (right - 11, top - 11)]
+    ):
+        start.append({"id": f"h{k}", "cmd": "circle", "center": [hx, hy], "radius": 3})
+    # Spare parts, drawn beside the door with their type names.
+    spare_x, y = right + max(grow, 0) + 45, top
+    spot: dict[str, tuple[float, float]] = {}
+    for kind in rng.sample(["F56", "F92", "meter"], 3):
+        w, h, shapes = device(kind, spare_x, y - 16 - device(kind, 0, 0)[1], "c" if kind == new else "")
+        spot[kind] = (spare_x, y - 16 - h)
+        start += [
+            {"cmd": "text", "at": [spare_x, y - 10], "text": kind if kind in FANS else "M72", "height": 8},
+            *shapes,
+        ]
+        y -= 16 + h + 14
+    size, middle = FANS[new], y0 + edge + tall / 2 + pitch * (rows - 1 - fan_row)
+    place = (fan_at, middle - size / 2)
+    look = around(fan_at - 12, y0, right + max(grow, 0), top)  # clear of the view cube and the command line
+    fresh = device(new, *place)[2]
+    return Task(
+        id=f"panel-{i}",
+        template="panel",
+        kind="long",
+        prompt="This is the cut-out drawing of a control-panel door. Its devices stand in rows A to C, and three spare "
+        f"parts are drawn to the right of the door with their type names. The fan in row {'ABC'[fan_row]} (the square "
+        f"device with a round opening and four corner holes) is to be replaced by a fan of type {new}. Update the door. "
+        "The new fan's left side goes where the old fan's left side is, and it is centred on the height of its row like "
+        "its neighbours. The gaps between neighbouring devices in that row, and the gap between the last device of "
+        "that row and the door's right edge, stay as they are now. The door's four fixing holes stay the same distance "
+        "from its corners. Everything else stays as it is, including the spare parts and the lettering.",
+        view=around(x0 - 26, y0 - 4, spare_x + 92, top),
+        start=start,
+        needs_view=True,
+        steps=[
+            dict(
+                zip(("cmd", "p1", "p2"), ("view", *around(fan_at, middle - 36, fan_at + 72, middle + 36)), strict=True)
+            ),
+            {"cmd": "erase", "handles": [f"@f{k}" for k in range(6)]},
+            {"cmd": "view", "p1": look[0], "p2": look[1]},
+            {"cmd": "move", "handles": moved, "delta": [grow, 0]},
+            {"cmd": "move", "handles": ["@h2", "@h3"], "delta": [grow, 0]},
+            {"cmd": "erase", "handles": ["@door"]},
+            {"cmd": "rectang", "p1": [x0, y0], "p2": [right + grow, top]},
+            dict(
+                zip(
+                    ("cmd", "p1", "p2"),
+                    ("view", *around(*spot[new], spot[new][0] + size, spot[new][1] + size)),
+                    strict=True,
+                )
+            ),
+            {
+                "cmd": "copy",
+                "handles": [f"@c{k}" for k in range(6)],
+                "delta": [place[0] - spot[new][0], place[1] - spot[new][1]],
+            },
+        ],
+        other_ways=[
+            [
+                {"cmd": "erase", "handles": [f"@f{k}" for k in range(6)]},
+                *fresh,
+                {"cmd": "stretch", "window": [[right - 20, y0 - 10], [right + 10, top + 10]], "delta": [grow, 0]},
+                {"cmd": "move", "handles": moved, "delta": [grow, 0]},
+            ]
+        ],
+    )
+
+
 PUBLIC: dict[str, Template] = {
     f.__name__: f
     for f in (
@@ -696,6 +835,7 @@ PUBLIC: dict[str, Template] = {
         pipes,
         bites,
         sideview,
+        panel,
     )
 }
 
