@@ -11,11 +11,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import method, plate
+from . import method
 from .actions import TOOLS, BadAction, parse
 from .env import ROOT, ContainerEnv, EnvError, Setup
 from .models import Model, ProviderError, chat
 from .runlog import RunLog, read_jsonl
+from .task import CANARY, Task, ready, score
 
 SYSTEM = """You are using a CAD application through its window. You see a screenshot and act with a mouse and keyboard.
 
@@ -23,6 +24,7 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 - Positions are {coords}. The top-left corner is 0,0.
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
+- The user may send a new message while you work. Do what it asks as well.
 - Call done when the task is finished. You have at most {steps} turns."""
 # Endings that say something about the model. Any other ending is ours or the provider's: repeat the run.
 VALID_ENDS = ("done", "step_limit", "no_action")
@@ -67,7 +69,8 @@ def trimmed(messages: list[dict[str, Any]], keep: int, most: int) -> list[dict[s
     return out
 
 
-def run_plate(
+def run_task(
+    task: Task,
     model: Model,
     setup: Setup = "standard",
     out: Path | None = None,
@@ -76,17 +79,19 @@ def run_plate(
 ) -> dict[str, Any]:
     limits = limits or Limits()
     stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
-    log = RunLog((out or ROOT / "runs") / f"plate_{model.short}_{stamp}")
+    log = RunLog((out or ROOT / "runs") / f"{task.id}_{model.short}_{stamp}")
     meta = {
-        "task": "plate",
+        "task": task.id,
+        "template": task.template,
+        "kind": task.kind,
         "setup": setup,
-        "prompt": plate.PROMPT,
+        "prompt": task.prompt,
         "model": model.id,
         "short": model.short,
         "coords": model.coords,
         "size": size,
     }
-    log.write("meta.json", {**meta, "limits": vars(limits), "started": datetime.now(UTC).isoformat()})
+    log.write("meta.json", {"canary": CANARY, **meta, "limits": vars(limits), "started": datetime.now(UTC).isoformat()})
     res: dict[str, Any] = {
         **meta,
         "run": log.path.name,
@@ -105,17 +110,18 @@ def run_plate(
     t0 = time.time()
     try:
         with ContainerEnv(setup) as env:
-            env.reset(size, 1, plate.SETUP)
+            env.reset(size, 1, task.setup, task.start)
             state = env.state()
             log.env(0, state, action=None)
+            at_change = None
             try:
-                _loop(model, env, log, limits, size, res)
+                at_change = _loop(task, model, env, log, limits, size, res)
             except ProviderError as ex:
                 res.update(end="provider_error", error=str(ex))
             state = env.state()
             log.env(res["steps"] + 1, state, action="final")
             log.shot(res["steps"] + 1, env.screenshot())
-            res["grade"] = plate.score(state["entities"])
+            res["grade"] = score(task, env.flat_entities(), at_change)
             res["typed_commands"] = method.typed_commands(
                 read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl")
             )
@@ -129,15 +135,23 @@ def run_plate(
 
 
 def _loop(
-    model: Model, env: ContainerEnv, log: RunLog, limits: Limits, size: tuple[int, int], res: dict[str, Any]
-) -> None:
+    task: Task,
+    model: Model,
+    env: ContainerEnv,
+    log: RunLog,
+    limits: Limits,
+    size: tuple[int, int],
+    res: dict[str, Any],
+) -> list[dict[str, Any]] | None:
+    """Returns what was in the drawing when the change was sent, if it was."""
+    at_change: list[dict[str, Any]] | None = None
     coords = COORDS[model.coords].format(w=size[0], h=size[1])
     png = env.screenshot()
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM.format(coords=coords, steps=limits.steps)},
         {
             "role": "user",
-            "content": [{"type": "text", "text": "Task: " + plate.PROMPT}, image_part(png)],
+            "content": [{"type": "text", "text": "Task: " + task.prompt}, image_part(png)],
             "_shot": True,
         },
     ]
@@ -168,14 +182,14 @@ def _loop(
             log.agent(step, **seen, note="no tool call")
             if idle >= limits.idle_turns:
                 res["end"] = "no_action"
-                return
+                return at_change
             messages.append({"role": "user", "content": "Call one tool to act, or call done if the task is finished."})
             continue
         for extra in calls[1:]:
             messages.append(
                 {"role": "tool", "tool_call_id": extra["id"], "content": "Not run. Only one action per turn."}
             )
-        name, action = calls[0]["function"]["name"], None
+        name, action, news = calls[0]["function"]["name"], None, ""
         try:
             action = parse(name, json.loads(calls[0]["function"]["arguments"] or "{}"), size, model.coords)
             note = "Done."
@@ -189,24 +203,30 @@ def _loop(
         log.agent(step, **seen, action=vars(action) if action else None, note=note)
         if action and action.name == "done":
             res["end"] = "done"
-            return
+            return at_change
         if idle >= limits.idle_turns:
             res["end"] = "no_action"
-            return
+            return at_change
         if action:
             timing = env.act(action.name, action.args)
             res["late"] += not timing["settled"]
             res["app_seconds"] = round(res["app_seconds"] + timing["act_s"], 2)
-            log.env(step, env.state(), action=vars(action), **timing)
+            state = env.state()
+            log.env(step, state, action=vars(action), **timing)
             png = env.screenshot()
+            if task.change and at_change is None and ready(task.change, state["entities"], state["cmdline"]["prompt"]):
+                at_change = state["entities"]
+                res["change_step"] = step
+                news = f" New message from the user: {task.change.prompt}"
         messages.append(
             {
                 "role": "user",
-                "content": [{"type": "text", "text": f"Screenshot after turn {step}."}, image_part(png)],
+                "content": [{"type": "text", "text": f"Screenshot after turn {step}.{news}"}, image_part(png)],
                 "_shot": True,
             }
         )
         if res["cost"] >= limits.cost_usd:
             res["end"] = "cost_limit"
-            return
+            return at_change
     res["end"] = "step_limit"
+    return at_change

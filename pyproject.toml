@@ -10,7 +10,7 @@ dependencies = ["httpx>=0.27", "pillow>=11"]
 deskbench = "deskbench.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+dev = ["ezdxf>=1.3", "pytest>=8", "ruff>=0.8", "mypy>=1.13"]
 
 [build-system]
 requires = ["hatchling"]

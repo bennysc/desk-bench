@@ -74,8 +74,24 @@ class ContainerEnv:
             raise EnvError(f"{op}: {reply['error']}", reply.get("app_dead", False))
         return reply["result"]
 
-    def reset(self, size: tuple[int, int], scale: float, setup: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
-        result: dict[str, Any] = self.call("reset", size=list(size), scale=scale, setup=[list(s) for s in setup])
+    def reset(
+        self,
+        size: tuple[int, int],
+        scale: float,
+        setup: list[tuple[str, dict[str, Any]]],
+        start: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = self.call(
+            "reset", size=list(size), scale=scale, setup=[list(s) for s in setup], start=start
+        )
+        return result
+
+    def replay(self, parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
+        result: dict[str, Any] = self.call("replay", parts=parts)
+        return result
+
+    def flat_entities(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self.call("flat_entities")
         return result
 
     def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:

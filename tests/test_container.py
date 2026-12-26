@@ -2,15 +2,15 @@
 
 import pytest
 
-from deskbench import plate
 from deskbench.env import ContainerEnv
 
+SETUP = [("new", {"metric": True}), ("zoom", {"mode": "window", "p1": [-20, -60], "p2": [140, 80]})]
 pytestmark = pytest.mark.container
 
 
 def test_line_breaks_in_typed_text_press_enter_and_the_box_is_offline():
     with ContainerEnv() as env:
-        env.reset((1920, 1080), 1, plate.SETUP)
+        env.reset((1920, 1080), 1, SETUP)
         env.act("type", {"text": "RECTANG\n0,0\n100,60\n"})
         state = env.state()
         assert len(state["entities"]) == 1, state["cmdline"]
@@ -24,7 +24,7 @@ def test_line_breaks_in_typed_text_press_enter_and_the_box_is_offline():
 
 def test_controls_only_blocks_command_names_but_not_buttons_or_values():
     with ContainerEnv("controls") as env:
-        env.reset((1920, 1080), 1, plate.SETUP)
+        env.reset((1920, 1080), 1, SETUP)
         for line in (
             "CIRCLE 10,10 3\n",
             "c\n",
@@ -48,7 +48,7 @@ def test_controls_only_blocks_command_names_but_not_buttons_or_values():
 
 def test_controls_only_blocks_autocomplete_clicks():
     with ContainerEnv("controls") as env:
-        env.reset((1920, 1080), 1, plate.SETUP)
+        env.reset((1920, 1080), 1, SETUP)
         env.act("type", {"text": "circ"})
         for y in (1006, 985, 965):  # where the suggestions open, just above the command line
             env.act("click", {"x": 900, "y": y})
@@ -57,7 +57,7 @@ def test_controls_only_blocks_autocomplete_clicks():
 
 def test_controls_only_blocks_the_calculators_paste_button():
     with ContainerEnv("controls") as env:
-        env.reset((1920, 1080), 1, plate.SETUP)
+        env.reset((1920, 1080), 1, SETUP)
         env.call("execute", command="ui.panel.quickcalc", params={})
         env.act("wait", {"seconds": 1})
         env.act("click", {"x": 1450, "y": 169})
@@ -70,7 +70,7 @@ def test_controls_only_blocks_the_calculators_paste_button():
 
 def test_controls_only_blocks_scripts_and_lisp_from_the_menu():
     with ContainerEnv("controls") as env:
-        env.reset((1920, 1080), 1, plate.SETUP)
+        env.reset((1920, 1080), 1, SETUP)
         for n, y in enumerate((335, 215), 1):  # Tools > Run Script..., Tools > Load Application...
             env.act("click", {"x": 228, "y": 44})
             env.act("click", {"x": 265, "y": y})

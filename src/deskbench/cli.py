@@ -8,14 +8,20 @@ from typing import Any
 
 from .models import MODELS
 from .replay import write_replay
-from .runner import Limits, run_plate
+from .runner import Limits, run_task
+from .task import public_tasks
 
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="deskbench")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("plate", help="run the plate task")
+    b = sub.add_parser("build", help="make the public tasks again and check them; only tasks that pass are written")
+    b.add_argument("--seed", type=int, default=1)
+    b.add_argument("--each", type=int, default=2, help="tasks per template")
+    b.add_argument("--parallel", type=int, default=6)
+    r = sub.add_parser("run", help="run models on tasks")
     r.add_argument("models", nargs="+", choices=sorted(MODELS))
+    r.add_argument("--tasks", nargs="+", help="task ids or template names (default: all public tasks)")
     r.add_argument("--repeat", type=int, default=1)
     r.add_argument("--parallel", type=int, default=5)
     r.add_argument("--steps", type=int, default=100)
@@ -32,31 +38,43 @@ def main() -> None:
         from .calibrate import calibrate
 
         print(json.dumps(calibrate([MODELS[m] for m in a.models], a.n), indent=1))
+    elif a.cmd == "build":
+        from .build import build
+
+        raise SystemExit(build(a.seed, a.each, a.parallel))
     elif a.cmd == "replay":
         for path in a.runs:
             print(write_replay(path))
     else:
-        jobs = [MODELS[m] for _ in range(a.repeat) for m in a.models]
+        jobs = [(t, MODELS[m]) for _ in range(a.repeat) for t in public_tasks(a.tasks) for m in a.models]
         failed = 0
         with ThreadPoolExecutor(a.parallel) as pool:
             futures = {
-                pool.submit(run_plate, m, a.setup, a.out, Limits(steps=a.steps, cost_usd=a.cost)): m for m in jobs
+                pool.submit(run_task, t, m, a.setup, a.out, Limits(steps=a.steps, cost_usd=a.cost)): (t, m)
+                for t, m in jobs
             }
             for f in as_completed(futures):
                 try:
                     print(summary(f.result()), flush=True)
                 except Exception as ex:  # one broken run must not hide the others
                     failed += 1
-                    print(f"{futures[f].short:15} CRASHED {ex!r}", flush=True)
+                    task, model = futures[f]
+                    print(f"{task.id:10} {model.short:15} CRASHED {ex!r}", flush=True)
         print(f"{len(jobs)} runs asked for, {len(jobs) - failed} recorded")
         raise SystemExit(failed > 0)
 
 
 def summary(res: dict[str, Any]) -> str:
     g = res.get("grade") or {}
+    change = g.get("change") or {}
+    sent = (
+        ""
+        if not change
+        else f"change={'applied' if change.get('applied') else 'MISSED' if change['reached'] else 'never sent'} "
+    )
     return (
-        f"{res['short']:15} {res['setup']:9} {res['end']:14} right={g.get('passed') if res['valid'] else 'VOID'} facts={g.get('facts')} extra={g.get('unexpected')} "
-        f"steps={res['steps']} typed_commands={len(res.get('typed_commands', []))} bad={res['bad_actions']} late={res['late']} "
+        f"{res['task']:10} {res['short']:15} {res['setup']:9} {res['end']:14} right={g.get('passed') if res['valid'] else 'VOID'} facts={g.get('facts')} extra={g.get('unexpected')} "
+        f"{sent}steps={res['steps']} typed_commands={len(res.get('typed_commands', []))} bad={res['bad_actions']} late={res['late']} "
         f"${res['cost']:.4f} model={res['model_seconds']}s app={res['app_seconds']}s total={res['seconds']}s "
         f"{res['run']} {res.get('error', '')[:200]}"
     )

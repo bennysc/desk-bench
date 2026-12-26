@@ -1,10 +1,12 @@
 import pytest
 
 from deskbench.actions import BadAction, normalize_keys, parse
+from deskbench.geometry import compare, facts, merged
+from deskbench.geometry import line as ln
 from deskbench.method import typed_commands
-from deskbench.plate import GOAL, score
 from deskbench.runlog import diff
 from deskbench.runner import trimmed
+from deskbench.task import Change, Task, ready, score
 
 SIZE = (1920, 1080)
 
@@ -39,9 +41,61 @@ def test_state_diff_tracks_objects_by_handle():
     assert d["moved"] == ["undo"]
 
 
-def test_empty_drawing_fails_and_goal_has_six_facts():
-    assert len(GOAL) == 6
-    assert score([])["passed"] is False
+def line(x1: float, y1: float, x2: float, y2: float) -> dict:
+    return {"handle": "9", "geometry": {"type": "line", "a": {"x": x1, "y": y1}, "b": {"x": x2, "y": y2}}}
+
+
+def poly(*points: tuple[float, float, float], closed: bool = True) -> dict:
+    vertices = [{"p": {"x": x, "y": y}, "bulge": b} for x, y, b in points]
+    return {"handle": "8", "geometry": {"type": "lwPolyline", "closed": closed, "vertices": vertices}}
+
+
+def test_a_shape_counts_the_same_however_it_was_drawn():
+    box = facts([poly((0, 0, 0), (10, 0, 0), (10, 5, 0), (0, 5, 0))])
+    assert box == facts([line(10, 5, 10, 0), line(0, 0, 10, 0), line(0, 5, 0, 0), line(4, 5, 0, 5), line(4, 5, 10, 5)])
+    assert box == facts([poly((10, 5, 0), (10, 0, 0), (3, 0, 0), (0, 0, 0), (0, 5, 0), (10, 5, 0), closed=False)])
+    slot = facts([poly((0, 0, 0), (10, 0, 1), (10, 4, 0), (0, 4, 1))])
+    turned = facts([poly((0, 4, 0), (10, 4, -1), (10, 0, 0), (0, 0, -1))])  # clockwise
+    assert [f.kind for f in slot] == ["arc", "arc", "line", "line"]
+    assert compare(turned, slot)["passed"]
+    assert facts([poly((0, 0, 1), (6, 0, 1))])[0].to_json() == ["circle", 3.0, 0.0, 3.0]
+
+
+def test_copies_and_corners_are_not_merged_away():
+    assert len(merged([ln(0, 0, 10, 0), ln(0, 0, 10, 0)])) == 2
+    assert len(merged([ln(0, 0, 10, 0), ln(5, 0, 15, 0)])) == 2
+    assert len(merged([ln(0, 0, 10, 0), ln(10, 0, 10, 5)])) == 2
+
+
+def changed_task() -> Task:
+    change = Change("Lower it by 9", ["circle", 50, 30, 8], [], [], [["circle", 10, 10, 3], ["circle", 50, 21, 8]])
+    return Task("t", "t", "short", "", [[0, 0], [1, 1]], [], [], change=change,
+                goal=[["circle", 10, 10, 3], ["circle", 50, 30, 8]])  # fmt: skip
+
+
+def test_scores_say_how_far_off_a_miss_is():
+    task = changed_task()
+    task.change = None
+    assert score(task, [], None)["passed"] is False
+    r = score(task, [circle(10, 10, 3), circle(50, 32, 8)], None)
+    assert (r["passed"], r["progress"], r["unexpected"], r["misses"][0]["off_by"]) == (False, 0.5, 1, 2)
+    assert score(task, [circle(50, 30, 8), circle(10, 10, 3)], None)["passed"]
+
+
+def test_change_is_judged_from_where_the_object_really_was():
+    task = changed_task()
+    good, off = [circle(10, 10, 3), circle(50, 30, 8)], [circle(10, 10, 3), circle(51, 30, 8)]
+    assert ready(task.change, off, "Command: ") and not ready(task.change, off, "CIRCLE Specify radius")
+    assert not ready(task.change, [circle(10, 10, 3)], "Command:")
+    r = score(task, [circle(10, 10, 3), circle(50, 21, 8)], good)
+    assert r["passed"] and r["change"] == {"reached": True, "applied": True, "old_gone": True}
+    r = score(task, [circle(10, 10, 3), circle(51, 21, 8)], off)  # 1 mm off before, moved exactly right
+    assert not r["passed"] and r["change"]["applied"]
+    r = score(task, good, good)  # ignored
+    assert not r["passed"] and not r["change"]["applied"]
+    r = score(task, [*good, circle(50, 21, 8)], good)  # copied, original left behind
+    assert not r["passed"] and not r["change"]["old_gone"]
+    assert score(task, good, None)["change"] == {"reached": False}
 
 
 def test_old_screenshots_are_dropped_in_batches():

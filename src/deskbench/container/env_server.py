@@ -11,6 +11,7 @@ import time
 import traceback
 from typing import Any
 
+import headless
 from gui_env import Env
 
 BUTTONS = {"left": 1, "middle": 2, "right": 3}
@@ -21,9 +22,21 @@ class Server:
         self.e: Any = None
         self.log_at = 0
 
-    def reset(self, size: list[int], scale: float, setup: list[list[Any]]) -> dict[str, Any]:
+    def replay(self, parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
+        return headless.replay(parts)
+
+    def reset(
+        self, size: list[int], scale: float, setup: list[list[Any]], start: list[dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        """A fresh app. `start` is built without a window and opened as a file, so its steps cannot be undone."""
         self.e = Env(10, tuple(size), scale)
         self.e.check(scale)
+        if start:
+            path = "/tmp/start.dxf"
+            with open(path, "wb") as f:
+                f.write(base64.b64decode(headless.replay([start])["dxf"]))
+            self.e.ex("open", {"path": path})
+            time.sleep(0.5)
         for command, params in setup:
             self.e.ex(command, params)
             time.sleep(0.5)
@@ -111,10 +124,28 @@ class Server:
                 return [round((x + w / 2) * scale), round((y + h / 2) * scale)]
         raise ValueError(f"no {role} labelled {label!r}")
 
+    def pixel(self, x: float, y: float) -> list[int]:
+        """Where a point of the drawing is on screen. For our own tests and scripted solutions only."""
+        ui = self.e.call("ui.inspect")
+        scale, view, (left, top, w, h) = self.e.size[0] / ui["window"][0], ui["view"], ui["canvasRect"]
+        k = h / view["height"]
+        px, py = left + w / 2 + (x - view["center"][0]) * k, top + h / 2 - (y - view["center"][1]) * k
+        return [round(px * scale), round(py * scale)]
+
     def elements(self) -> list[dict[str, Any]]:
         found = self.e.call("ui.elements")
         items: list[dict[str, Any]] = found.get("elements", found) if isinstance(found, dict) else found
         return items
+
+    def flat_entities(self) -> list[dict[str, Any]]:
+        """All objects with arrays and blocks taken apart. This edits the drawing, so only call it when a run is over."""
+        for _ in range(4):
+            found = self.e.ex("entities", {"limit": 5000})["entities"]
+            blocks = [x["handle"] for x in found if x["geometry"]["type"] == "insert"]
+            if not blocks:
+                break
+            self.e.ex("explode", {"handles": blocks})
+        return found
 
     def execute(self, command: str, params: dict[str, Any]) -> Any:
         return self.e.ex(command, params)
