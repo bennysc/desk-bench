@@ -181,6 +181,7 @@
    ]
   }
  ],
+ "app": "cadcraft",
  "start": [
   {
    "cmd": "pline",

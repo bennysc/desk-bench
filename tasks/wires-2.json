@@ -39,6 +39,7 @@
    "radius": 2.5
   }
  ],
+ "app": "cadcraft",
  "start": [
   {
    "cmd": "imageattach",

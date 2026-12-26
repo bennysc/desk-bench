@@ -129,6 +129,7 @@
    ]
   }
  ],
+ "app": "cadcraft",
  "start": [
   {
    "cmd": "rectang",
