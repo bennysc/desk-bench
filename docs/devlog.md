@@ -193,3 +193,37 @@ fixing a quantifier/origin wording ambiguity caught in a Haiku replay, `--repeat
 `backplane-1` 0/3, `backplane-2` 2/3, `workshop-1` 1/3, and `workshop-2` 2/3 (7/12 failures overall, with clean 46–55
 step solves on every pass and zero harness or wording issues). Earlier `keyfit` and `manifold` tasks were kept and
 rebuilt cleanly post-merge; `doorway`, `motor_swap`, and `panel_rev` were dropped after Sonnet solved them.
+
+## More apps, and what stays hard
+
+**Six apps now run in the same harness:** CADCraft, SolidCraft, MaterialCraft, QCAD, RustGIS and QGIS. Each has a small
+server that answers two questions: what does the project hold, and where is this control on screen? Everything after that
+is shared.
+
+- *QCAD* and *QGIS* run a script of ours inside the app. QCAD's number fields turned out to run any JavaScript, so a model
+  could have written a solver in the box for a rotation angle. In the setup without typed commands they now only do sums.
+  In QGIS, Python, SQL layers, the SQL window and layer actions are off for the same reason.
+- *RustGIS* asks a person before an agent may replace the open project. We did not click that away. The harness only reads,
+  and each task starts the app with its own file. After being stopped, the app offers to restore the last work, so it also
+  gets a clean home folder each time.
+- *QGIS* scaled its own window, because the virtual screen claimed 100 dots per inch. Clicks on the list of layers landed
+  one row too high, and the recipe filled in the wrong table. The screen now says 96, and the script refuses to start if the window is
+  scaled.
+
+**What Sonnet does not do is search among shapes.** It reads everything we draw. Tracing, matching, counting, measuring and
+mirror images all fell. Sums and searches over names or numbers fall too. What stays hard is a task whose answer must be
+found by trying *shapes* against each other: parts on a plate, pieces in a box, blocks in a stack. It then
+tends to give up after about a minute, and says so.
+
+- How many positions our own solver tries is a fair guide to how hard a packing task is, within one template. With 91 to 422
+  tries Sonnet solved the cutting plan in five of six runs. From 10,000 it solved none of six. Mitred corners made it
+  easier, since they show which parts belong together. For parts with rust spots to avoid, even 10,000 was not hard.
+- **A probe can mislead.** We asked Sonnet to put 20 map sheets in order from one picture, and it failed all eight times.
+  In the app it solved every one of the five runs that counted. There it can zoom in. It wrote down what crosses each border as a code, and
+  from then on it was a puzzle with symbols. A search is only hard while its pieces have no names.
+- Dropped after probes: service areas of a network (12 of 12), matching street sketches (18 of 18), and covering an area
+  with satellite scenes, where the search is too short.
+
+**Where the time goes.** Mostly the model. For Sonnet, 64% of a run is waiting for the model and 14% is the app. For DeepSeek
+Flash it is 86% and 9%, and its runs take 22 minutes on average. An action takes 0.84 s in the app. On our own side, building
+was the slow part, and that has been fixed: replaying a 3D task went from 15 s to 1.8 s, and 27 drafts from over 5 minutes to 84 s.

@@ -105,7 +105,11 @@ class Maker:
         elif cmd == "labels.field":
             how = QgsPalLayerSettings()
             how.fieldName = s["field"]
-            how.placement = QgsPalLayerSettings.OverPoint
+            how.placement = {
+                0: QgsPalLayerSettings.OrderedPositionsAroundPoint,
+                1: QgsPalLayerSettings.Curved,
+                2: QgsPalLayerSettings.OverPoint,
+            }[layer.geometryType()]
             how.centroidInside = how.centroidWhole = True
             layer.setLabeling(QgsVectorLayerSimpleLabeling(how))
         elif cmd == "labels.style":

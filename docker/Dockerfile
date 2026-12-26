@@ -55,9 +55,16 @@ RUN mkdir -p /opt/rustgis && tar -xzf /tmp/app.tar.gz -C /opt/rustgis && F=$(fin
 ENV PYTHONUNBUFFERED=1
 WORKDIR /bench
 
+FROM tools AS qgis-shim
+RUN apt-get update && apt-get install -y --no-install-recommends g++ libqgis-dev && rm -rf /var/lib/apt/lists/*
+COPY docker/qgis/no-programs.cpp /tmp/
+RUN g++ -std=c++17 -O2 -shared -fPIC $(find /usr/include -type d \( -name qgis -o -path "*/qt5" -o -path "*/qt5/Qt*" -prune \) -printf "-I%p ") \
+    /tmp/no-programs.cpp -o /no-programs.so
+
 # QGIS from Ubuntu, which keeps 3.34 for as long as it supports 24.04.
 FROM tools AS qgis
 RUN apt-get update && apt-get install -y --no-install-recommends qgis python3-qgis fonts-open-sans && rm -rf /var/lib/apt/lists/* && dpkg-query -W qgis
+COPY --from=qgis-shim /no-programs.so /opt/no-programs.so
 ENV PYTHONUNBUFFERED=1
 WORKDIR /bench
 

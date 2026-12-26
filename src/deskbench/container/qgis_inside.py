@@ -2,11 +2,12 @@
 project holds, what is open and where things are on screen. It never changes the project."""
 
 import contextlib
+import ctypes
 import json
 import os
 import sys
 
-from qgis.core import QgsProject, QgsPythonRunner
+from qgis.core import QgsExpression, QgsProject, QgsPythonRunner
 from qgis.PyQt.QtCore import QPoint, QTimer
 from qgis.PyQt.QtWidgets import QAction, QApplication, QTableView, QWidget
 from qgis.utils import iface
@@ -47,6 +48,10 @@ class Answers:
             for action in main.findChildren(QAction, name):
                 action.setEnabled(False)
                 action.setVisible(False)
+        if (
+            ctypes.CDLL("/opt/no-programs.so").switch_off() < 200
+        ):  # the functions of expressions that amount to a language
+            raise RuntimeError("expressions still work in full")
         QgsPythonRunner.setInstance(None)  # for the function editor, macros and scripts in forms
         QApplication.instance().focusChanged.connect(self.switch_off)
 
@@ -55,6 +60,18 @@ class Answers:
             if w.objectName() in OFF_LATER:
                 w.setEnabled(False)
             w = w.parentWidget()
+
+    def works_out(self, text):
+        """What the app makes of an expression, and what it says is wrong with it. For our own tests only."""
+        e = QgsExpression(text)
+        layer = iface.activeLayer()
+        context = layer.createExpressionContext()
+        context.setFeature(next(layer.getFeatures()))
+        value = e.evaluate(context)
+        return [
+            None if e.hasEvalError() or e.hasParserError() else str(value),
+            e.evalErrorString() or e.parserErrorString(),
+        ]
 
     def drawn(self):
         return read(QgsProject.instance())

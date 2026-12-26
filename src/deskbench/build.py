@@ -274,7 +274,7 @@ def build(seed: int, each: int, parallel: int, only: list[str] | None = None, qu
     bad: dict[str, list[str]] = {}
     made: dict[str, dict[str, Any]] = {}
     for app in sorted({t.app for t in tasks}):
-        with ContainerEnv(app=app) as env:
+        with ContainerEnv(SETUPS[app][0], app=app) as env:
             for t in [t for t in tasks if t.app == app]:
                 try:
                     bad[t.id], made[t.id] = check_headless(env, t)

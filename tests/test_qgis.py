@@ -48,6 +48,16 @@ def test_no_way_to_write_programs():
     with ContainerEnv("controls", app="qgis") as env:
         env.reset((1280, 720), 1, [], start)
         assert env.state()["python"] is False  # the function editor, macros and form scripts all need it
+        for text, value in (("1 + 2 * 3", "7"), ("round(2.6)", "3"), ("case when 1 = 1 then 'a' else 'b' end", "a")):
+            assert env.call("works_out", text=text)[0] == value
+        for text in (
+            "array(1, 2)",
+            "aggregate('Plots', 'count', 1)",
+            "$geometry",
+            "eval('1')",
+            "with_variable('a', 1, @a)",
+        ):
+            assert "switched off" in env.call("works_out", text=text)[1], text
         env.act("key", {"keys": "ctrl+alt+p"})  # the Python console
         env.act("key", {"keys": "ctrl+l"})
         time.sleep(1.5)

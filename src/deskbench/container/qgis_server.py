@@ -49,7 +49,7 @@ class QgisEnv(SolidEnv):
         )  # its settings and what it remembers of the last run
         folder = f"{self.dir}/q{self.runs}"
         command = [
-            "/usr/bin/qgis",
+            "/usr/bin/qgis.bin",
             "--nologo",
             "--noversioncheck",
             "--noplugins",
@@ -57,7 +57,8 @@ class QgisEnv(SolidEnv):
             f"{HERE}/qgis_inside.py",
             project,
         ]
-        self.app = Asked(folder, command, {**self.env, "DESKBENCH_ASK": f"{folder}/ask-here"}, self.dir)
+        env = {**self.env, "DESKBENCH_ASK": f"{folder}/ask-here"}
+        self.app = Asked(folder, command, env, self.dir)
         self.ps.append(self.app.process)
         self.app.ask("no_scripts")
         self.settle(0)
@@ -141,6 +142,11 @@ class QgisServer(SolidServer):
             "view": u["view"],
             "app_log": app_log[-4000:],
         }
+
+    def works_out(self, text: str) -> list[Any]:
+        """For our own tests only: what the app makes of an expression."""
+        found: list[Any] = self.e.app.ask("works_out", text)
+        return found
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
         """Where a control is on screen, by the name the app gives it. For our own tests and scripted solutions only."""

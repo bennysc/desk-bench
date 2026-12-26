@@ -16,8 +16,7 @@ def do_fill(s: Step, look: Look) -> list[Op]:
     if set(s) != {"cmd", "layer", "field", "column", "row", "values"}:
         raise NoRoute("this way to fill a column has no recipe")
     first, field = s["row"] + 1, f'"{s["field"]}"'
-    values = ", ".join(f"'{v}'" for v in s["values"])
-    here = f'"fid" >= {first} and "fid" < {first + len(s["values"])}'
+    rows = " ".join(f"when \"fid\"={first + k} then '{v}'" for k, v in enumerate(s["values"]))
     return [
         ["layer", s["layer"]],
         ["tool", "mActionToggleEditing"],
@@ -25,7 +24,7 @@ def do_fill(s: Step, look: Look) -> list[Op]:
         ["tool", "mFieldCombo"],
         ["say", s["field"]],
         ["tool", "mUpdateExpressionText"],
-        ["type", f'if({here}, array_get(array({values}), "fid" - {first}), {field})'],
+        ["type", f"case {rows} else {field} end"],
         ["tool", "mRunFieldCalc"],
     ]
 

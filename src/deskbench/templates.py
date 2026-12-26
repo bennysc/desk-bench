@@ -11,7 +11,7 @@ from collections.abc import Callable
 from random import Random
 from typing import Any
 
-from . import cutting, layouts, machining, nesting, packing, relinking, resizing, scans, sheets, stacking
+from . import cutting, layouts, machining, masts, nesting, packing, relinking, resizing, runoff, scans, sheets, stacking
 from .task import Stage, Step, Task
 
 Template = Callable[[Random, int], Task]
@@ -1128,6 +1128,8 @@ PUBLIC |= (
     | layouts.PUBLIC
     | cutting.PUBLIC
     | sheets.PUBLIC
+    | masts.PUBLIC
+    | runoff.PUBLIC
 )
 
 

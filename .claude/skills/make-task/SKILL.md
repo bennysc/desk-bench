@@ -25,6 +25,10 @@ So each task must test **one named ability to see or to reason about space**, an
   minute. If the model answers right, the task will not be hard, whatever you build around it. If it answers wrong, look at
   the picture yourself before you believe it: lines that overlap or a near tie look just like a weakness. Calls that
   gave no answer are void, not wrong. `deskbench.probe` counts them apart.
+- **The search must be among shapes.** If every piece can be given a short code, such as what crosses each border of a map
+  sheet, a strong model writes the codes down and solves a puzzle with symbols. Shapes that must fit together have no such code.
+- A probe with one picture can also make a task look too hard: in the app the model can zoom in. A failed probe earns a
+  task a trial, no more.
 - The rest should be easy: once you have seen the answer, few actions are left. Then a failure means what we say it means.
 
 ## The loop

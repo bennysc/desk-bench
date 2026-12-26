@@ -93,7 +93,7 @@ def place(x: float, y: float) -> list[float]:
     return [round(x / k * 180, 8), round(math.degrees(2 * math.atan(math.exp(y / k * math.pi)) - math.pi / 2), 8)]
 
 
-def feature(kind: str, points: list[list[float]], **values: Any) -> dict[str, Any]:
+def feature(kind: str, points: Any, **values: Any) -> dict[str, Any]:
     shape: Any = [points] if kind == "Polygon" else points
     return {"type": "Feature", "properties": values, "geometry": {"type": kind, "coordinates": shape}}
 
