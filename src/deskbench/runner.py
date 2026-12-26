@@ -24,6 +24,8 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
 - Call done when the task is finished. You have at most {steps} turns."""
+# Endings that say something about the model. Any other ending is ours or the provider's: repeat the run.
+VALID_ENDS = ("done", "step_limit", "no_action")
 COORDS = {
     "pixels": "whole pixels in the {w} x {h} screenshot",
     "norm1000": "scaled to 0-1000 in both directions, whatever the screenshot size",
@@ -33,8 +35,10 @@ COORDS = {
 @dataclass(frozen=True)
 class Limits:
     steps: int = 100
-    cost_usd: float = 1.0
-    keep_shots: int = 3
+    # Only a guard against runaway spending. A run that hits it is not a model failure and must be repeated.
+    cost_usd: float = 6.0
+    keep_shots: int = 3  # after old screenshots are dropped
+    max_shots: int = 12  # they pile up to this many first
     idle_turns: int = 3  # turns in a row without a usable action
 
 
@@ -42,10 +46,16 @@ def image_part(png: bytes) -> dict[str, Any]:
     return {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(png).decode()}}
 
 
-def trimmed(messages: list[dict[str, Any]], keep: int) -> list[dict[str, Any]]:
-    """Keep every word of the history but only the newest screenshots."""
+def trimmed(messages: list[dict[str, Any]], keep: int, most: int) -> list[dict[str, Any]]:
+    """Keep every word of the history but only the newest screenshots, between `keep` and `most` of them.
+
+    Old ones are dropped in batches. Dropping one per turn changes the start of the conversation every
+    turn, so nothing is ever read from the provider's prompt cache. What a model sees depends only on
+    the turn number, so it is the same for all of them.
+    """
     shots = [i for i, m in enumerate(messages) if m.get("_shot")]
-    drop = set(shots[:-keep])
+    batch = most - keep + 1
+    drop = set(shots[: batch * max(0, -(-(len(shots) - most) // batch))])
     out = []
     for i, m in enumerate(messages):
         m = {k: v for k, v in m.items() if k != "_shot"}
@@ -113,6 +123,7 @@ def run_plate(
         res.update(end="app_exited" if ex.app_dead else "harness_error", error=str(ex)[:1500])
     res["seconds"] = round(time.time() - t0, 1)
     res["cost"] = round(res["cost"], 5)
+    res["valid"] = res["end"] in VALID_ENDS
     log.write("result.json", res)
     return res
 
@@ -135,7 +146,7 @@ def _loop(
         res["steps"] = step
         log.shot(step, png)
         t = time.time()
-        data = chat(model, trimmed(messages, limits.keep_shots), TOOLS)
+        data = chat(model, trimmed(messages, limits.keep_shots, limits.max_shots), TOOLS, session=log.path.name)
         msg, usage = data["choices"][0]["message"], data.get("usage") or {}
         res["cost"] += usage.get("cost") or 0
         res["tokens_in"] += usage.get("prompt_tokens") or 0

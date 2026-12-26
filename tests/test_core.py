@@ -44,15 +44,22 @@ def test_empty_drawing_fails_and_goal_has_six_facts():
     assert score([])["passed"] is False
 
 
-def test_only_newest_screenshots_are_sent():
-    shot = {
-        "role": "user",
-        "content": [{"type": "text", "text": "t"}, {"type": "image_url", "image_url": {}}],
-        "_shot": True,
-    }
-    out = trimmed([dict(shot) for _ in range(5)], 2)
-    assert [any(p["type"] == "image_url" for p in m["content"]) for m in out] == [False, False, False, True, True]
-    assert all("_shot" not in m for m in out)
+def test_old_screenshots_are_dropped_in_batches():
+    def shown(turns: int) -> list[bool]:
+        shot = {
+            "role": "user",
+            "content": [{"type": "text", "text": "t"}, {"type": "image_url", "image_url": {}}],
+            "_shot": True,
+        }
+        out = trimmed([dict(shot) for _ in range(turns)], 3, 12)
+        assert all("_shot" not in m for m in out)
+        return [any(p["type"] == "image_url" for p in m["content"]) for m in out]
+
+    assert [sum(shown(n)) for n in (1, 3, 12, 13, 22, 23)] == [1, 3, 12, 3, 12, 3]
+    for n in range(1, 40):
+        now, after = shown(n), shown(n + 1)
+        assert now[-1] and now == sorted(now)  # always the newest ones
+        assert after[:n] == now or sum(after) == 3  # the start only changes when a batch is dropped
 
 
 def test_typed_command_names_are_counted_but_answers_are_not():

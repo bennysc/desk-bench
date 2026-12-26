@@ -64,6 +64,7 @@ def chat(
     *,
     max_tokens: int = 8000,
     private: bool = False,
+    session: str = "",
     tries: int = 5,
 ) -> dict[str, Any]:
     """One completion. `private` restricts routing to providers that do not collect data."""
@@ -80,6 +81,10 @@ def chat(
             "data_collection": "deny" if private else "allow",
         },
     }
+    if session:
+        body["session_id"] = session  # keeps a run on one server, so its prompt cache is found again
+    if model.host == "anthropic":
+        body["cache_control"] = {"type": "ephemeral"}  # the others cache without being asked
     last = ""
     for attempt in range(tries):
         try:

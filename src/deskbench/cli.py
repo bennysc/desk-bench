@@ -19,7 +19,7 @@ def main() -> None:
     r.add_argument("--repeat", type=int, default=1)
     r.add_argument("--parallel", type=int, default=5)
     r.add_argument("--steps", type=int, default=100)
-    r.add_argument("--cost", type=float, default=1.0, help="stop a run at this many dollars")
+    r.add_argument("--cost", type=float, default=Limits.cost_usd, help="stop a run at this many dollars")
     r.add_argument("--out", type=Path)
     r.add_argument("--setup", choices=["standard", "controls"], default="standard")
     c = sub.add_parser("calibrate", help="find each model's coordinate system")
@@ -55,7 +55,7 @@ def main() -> None:
 def summary(res: dict[str, Any]) -> str:
     g = res.get("grade") or {}
     return (
-        f"{res['short']:15} {res['setup']:9} {res['end']:14} right={g.get('passed')} facts={g.get('facts')} extra={g.get('unexpected')} "
+        f"{res['short']:15} {res['setup']:9} {res['end']:14} right={g.get('passed') if res['valid'] else 'VOID'} facts={g.get('facts')} extra={g.get('unexpected')} "
         f"steps={res['steps']} typed_commands={len(res.get('typed_commands', []))} bad={res['bad_actions']} late={res['late']} "
         f"${res['cost']:.4f} model={res['model_seconds']}s app={res['app_seconds']}s total={res['seconds']}s "
         f"{res['run']} {res.get('error', '')[:200]}"
