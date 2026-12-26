@@ -84,7 +84,7 @@ def test_the_answer_is_not_in_the_container(name):
     """Neither the task file nor its prompt, in any app, once a run has started."""
     [task] = public_tasks([name])
     words = task.prompt[:40]
-    with ContainerEnv(SETUPS[task.app][0], app=task.app) as env:
+    with ContainerEnv(task.mode or SETUPS[task.app][0], app=task.app) as env:
         env.reset(SMALL, 1, task.setup, task.start)
         look = f"grep -rlF -e DESKBENCH -e '{words}' / --exclude-dir=proc --exclude-dir=sys; true"
         r = subprocess.run(["docker", "exec", env.name, "sh", "-c", look], capture_output=True, text=True, timeout=300)

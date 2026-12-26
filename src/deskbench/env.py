@@ -34,8 +34,10 @@ SETUPS: dict[str, tuple[Setup, ...]] = {
     "qcad": ("standard", "controls"),
     # Its command search runs one command at a time and cannot compute. SQL needs a program that is not installed.
     "rustgis": ("standard",),
-    # Python is off: the console, the function editor and macros. So are layers made with SQL.
-    "qgis": ("controls",),
+    # controls: Python is off (the console, the function editor and macros), and so are layers made with SQL and the
+    # functions of expressions that amount to a language. standard: all of it works. A script there could change what the
+    # app reports about itself, but that is no shortcut: the goal is not in the container.
+    "qgis": ("standard", "controls"),
 }
 
 # Here letters are what goes into the cells of a table, so typing them does not mean that a command was typed.
@@ -68,7 +70,7 @@ class ContainerEnv:
             # LISP typed into the app can write files. So nothing but /tmp can be written, and the app is not root.
             + ["--read-only", "--tmpfs", "/tmp:exec,size=2g,mode=1777", "--user", "1000:1000", "-e", "HOME=/tmp"]
             + ["-v", f"{ROOT / 'slice'}:/bench:ro", "-v", f"{container_dir}:/server:ro"]
-            + (["-e", "CADCRAFT_CONTROLS_ONLY=1"] if setup == "controls" else [])
+            + (["-e", "CADCRAFT_CONTROLS_ONLY=1", "-e", "CONTROLS_ONLY=1"] if setup == "controls" else [])
             + ["-e", "PYTHONPATH=/bench", "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/tmp"]
             + [image, "python3", f"/server/{server}"],
             stdin=subprocess.PIPE,

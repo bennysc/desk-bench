@@ -1,6 +1,8 @@
-"""QGIS in its container: the recipe, what counts as a change, and that nothing in the app runs programs or SQL."""
+"""QGIS in its container: the recipe, what counts as a change, and that programs and SQL work only in the
+standard setup."""
 
 import json
+import subprocess
 import time
 from random import Random
 
@@ -68,3 +70,19 @@ def test_no_way_to_write_programs():
         env.act("type", {"text": "select 1"})
         assert "QgsVirtualLayerSourceSelectBase" not in env.state()["focus"]
         assert "select" not in env.state()["cmdline"]["buffer"]
+
+
+def test_the_standard_setup_leaves_python_and_expressions_on():
+    *start, _ = qgis.cases("fill", Random(5))[0]
+    with ContainerEnv("standard", app="qgis") as env:
+        env.reset((1280, 720), 1, [], start)
+        assert env.state()["python"] is True
+        assert env.call("works_out", text="array_length(array(1, 2))")[0] == "2"
+        env.act("key", {"keys": "ctrl+alt+p"})
+        time.sleep(4)
+        env.act("type", {"text": "iface.mainWindow().setWindowTitle('QGIS '+str(6*7))\n"})
+        time.sleep(1)
+        assert "42" in subprocess.run(
+            ["docker", "exec", env.name, "sh", "-c", "DISPLAY=:10 xdotool search --name 'QGIS 42' getwindowname"],
+            capture_output=True, text=True,
+        ).stdout  # fmt: skip

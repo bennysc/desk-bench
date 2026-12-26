@@ -60,7 +60,8 @@ class QgisEnv(SolidEnv):
         env = {**self.env, "ASK_FOLDER": f"{folder}/ask-here"}
         self.app = Asked(folder, command, env, self.dir)
         self.ps.append(self.app.process)
-        self.app.ask("no_scripts")
+        if os.environ.get("CONTROLS_ONLY"):
+            self.app.ask("no_scripts")
         self.settle(0)
         self.boot = time.time() - t
 
