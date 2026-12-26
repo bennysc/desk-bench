@@ -188,7 +188,7 @@ over all 88 pairs of mast and village, and worked out which lines of sight were 
 impressive, but the task is there to see whether a model can picture hills. Expressions appear in dozens of places in the
 app, so we replaced the functions themselves in the app's own list. Plain sums, text and CASE still work.
 
-**When programming is allowed, and when not.** Switching these languages off made two of our tasks hard, but a person at the
+**When programming is allowed, and when not.** Switching these languages off keeps a task about seeing and planning, but a person at the
 same desk would have them. So QGIS now has the same two setups as CADCraft: *standard*, with Python, SQL layers and every map
 function, and *controls only*, without. The question that a task asks decides which one it runs in, and the prompt never
 mentions it. In v0.1 both QGIS templates run without. We tried the same tasks again in the standard setup. Sonnet solved
