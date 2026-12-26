@@ -14,9 +14,9 @@ from random import Random
 from typing import Any
 
 from ..geometry import Fact, distance, error, facts, points_on
+from . import NoRoute, Op, Step
 
-Step = dict[str, Any]
-Op = list[Any]
+FILE = "drawing"  # what its work is called in the instructions
 ESC: Op = ["key", "Escape"]
 ENTER: Op = ["key", "Return"]
 CLEAR_PX = 8  # a click must be this far from every other object, on every screen size we check
@@ -25,13 +25,14 @@ CLEAR_PX = 8  # a click must be this far from every other object, on every scree
 CANVASES = [(756, 612), (1396, 972), (1396, 612), (756, 972)]
 
 
-class NoRoute(ValueError):
-    """There is no reliable way to do this by mouse and keyboard."""
-
-
 def covered(left: float, top: float, w: int, h: int, low: int = 50) -> bool:
     """Whether a place in the drawing area is under the view cube or the command line, which is `low` pixels high."""
     return (left > w - 180 and top < 195) or (abs(left - w / 2) < 350 and top > h - low)
+
+
+def setup(view: list[list[float]], start: list[Step]) -> list[tuple[str, dict[str, Any]]]:
+    first: list[tuple[str, dict[str, Any]]] = [] if start else [("new", {"metric": True})]
+    return [*first, ("zoom", {"mode": "window", "p1": view[0], "p2": view[1]})]
 
 
 def hidden(shapes: list[Fact], view: list[list[float]]) -> list[Fact]:

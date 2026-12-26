@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from . import method
 from .actions import TOOLS, BadAction, CoordSpace, parse
+from .apps import module
 from .clis import Cli, play
 from .env import ROOT, ContainerEnv, EnvError, Setup
 from .geometry import facts
@@ -27,7 +28,7 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 
 - Call exactly one tool per turn. After each action you get a new screenshot.
 - Positions are {coords}. The top-left corner is 0,0.
-- You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
+- You may zoom, pan, undo and correct mistakes freely. Only the final {file} is judged, and it must contain what \
 was asked for and nothing else.
 - Sizes and positions must be right to within {tolerance:g} mm.
 - The user may send a new message while you work. Do what it asks as well.
@@ -126,7 +127,7 @@ def run_task(
     }
     t0 = time.time()
     try:
-        with ContainerEnv(setup) as env:
+        with ContainerEnv(setup, task.app) as env:
             env.reset(size, world.scale, task.setup, task.start, world.window, world.backdrop)
             state = env.state()
             log.env(0, state, action=None)
@@ -232,7 +233,12 @@ def _loop(desk: Desk, model: Model | Scripted) -> None:
     res, limits = desk.res, desk.limits
     coords = COORDS[model.coords].format(w=desk.size[0], h=desk.size[1])
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM.format(coords=coords, steps=limits.steps, tolerance=desk.task.tolerance)},
+        {
+            "role": "system",
+            "content": SYSTEM.format(
+                file=module(desk.task.app).FILE, coords=coords, steps=limits.steps, tolerance=desk.task.tolerance
+            ),
+        },
         {
             "role": "user",
             "content": [{"type": "text", "text": "Task: " + desk.task.prompt}, image_part(desk.png)],

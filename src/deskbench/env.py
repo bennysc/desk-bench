@@ -14,9 +14,15 @@ from types import TracebackType
 from typing import Any, Literal
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = os.environ.get("DESKBENCH_IMAGE", "deskbench/cadcraft:app")
+APPS = {
+    "cadcraft": (os.environ.get("DESKBENCH_IMAGE", "deskbench/cadcraft:app"), "env_server.py"),
+    "solidcraft": ("deskbench/solidcraft:app", "solid_server.py"),
+}
 # standard: the app as it is. controls: typed command names are switched off in the app itself.
 Setup = Literal["standard", "controls"]
+# SolidCraft has no switch for the command search, which runs commands by name. It runs one at a time and cannot compute,
+# so it is no shortcut for tasks that need planning.
+SETUPS: dict[str, tuple[Setup, ...]] = {"cadcraft": ("standard", "controls"), "solidcraft": ("standard",)}
 
 
 class EnvError(RuntimeError):
@@ -30,7 +36,12 @@ class EnvError(RuntimeError):
 class ContainerEnv:
     """The app on its own virtual screen, in a container with no network. Talks over stdin and stdout."""
 
-    def __init__(self, setup: Setup = "standard", image: str = IMAGE, cpus: float = 2, op_timeout: float = 150) -> None:
+    def __init__(
+        self, setup: Setup = "standard", app: str = "cadcraft", cpus: float = 2, op_timeout: float = 150
+    ) -> None:
+        image, server = APPS[app]
+        if setup not in SETUPS[app]:
+            raise ValueError(f"{app} cannot run in the {setup} setup")
         self.name = f"deskbench-{uuid.uuid4().hex[:10]}"
         self.op_timeout = op_timeout
         container_dir = Path(__file__).parent / "container"
@@ -42,7 +53,7 @@ class ContainerEnv:
             + ["-v", f"{ROOT / 'slice'}:/bench:ro", "-v", f"{container_dir}:/server:ro"]
             + (["-e", "CADCRAFT_CONTROLS_ONLY=1"] if setup == "controls" else [])
             + ["-e", "PYTHONPATH=/bench", "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/tmp"]
-            + [image, "python3", "/server/env_server.py"],
+            + [image, "python3", f"/server/{server}"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

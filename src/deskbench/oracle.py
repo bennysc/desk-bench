@@ -10,16 +10,18 @@ import json
 from typing import Any
 
 from .actions import CoordSpace
-from .apps import cadcraft
+from .apps import module
 from .env import ContainerEnv
 from .task import Op, Step, Task
 
 
-def compile_steps(steps: list[Step], states: list[Any], names: list[Any], view: list[list[float]]) -> list[list[Op]]:
+def compile_steps(
+    steps: list[Step], states: list[Any], names: list[Any], view: Any, app: str = "cadcraft"
+) -> list[list[Op]]:
     """Mouse and keyboard steps for each command. `states` and `names` are from just before each one."""
-    out = []
+    out, m = [], module(app)
     for step, state, name in zip(steps, states, names, strict=True):
-        out.append(cadcraft.recipe(step, cadcraft.Look(state, name, view)))
+        out.append(m.recipe(step, m.Look(state, name, view)))
         if step["cmd"] == "view":
             view = [step["p1"], step["p2"]]
     return out

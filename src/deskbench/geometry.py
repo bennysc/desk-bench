@@ -23,6 +23,11 @@ class Fact:
 
     text: x y height rotation, with the words as the note. dim: what it measures, then its four points.
     image: its corner, then its bottom and left edges as vectors, with the file name as the note.
+
+    In 3D, where a plane or cylinder counts once per body however many faces it is cut into:
+    solid: cube root of its volume, centre x y z. plane: normal, distance from 0,0,0. cylinder: axis, where the axis
+    passes 0,0,0, radius. Both end with the square root of the area and the centre of the face. The roots make every
+    number a length, so one tolerance fits all.
     """
 
     kind: str
@@ -39,9 +44,8 @@ class Fact:
 
     def moved(self, dx: float, dy: float) -> Fact:
         """The same shape shifted. Not every number is a position, such as a radius or a text height."""
-        fixed = {"circle": (2,), "arc": (2,), "text": (2, 3), "mtext": (2, 3), "dim": (0,), "image": (2, 3, 4, 5)}.get(
-            self.kind, ()
-        )
+        fixed = {"circle": (2,), "arc": (2,), "text": (2, 3), "mtext": (2, 3), "dim": (0,), "image": (2, 3, 4, 5),
+                 "solid": (0,), "plane": range(5), "cylinder": range(8)}.get(self.kind, ())  # fmt: skip
         pos = [i for i in range(len(self.nums)) if i not in fixed]
         nums = list(self.nums)
         for k, i in enumerate(pos):
@@ -156,7 +160,7 @@ def merged(facts: list[Fact]) -> list[Fact]:
 
 
 def facts(entities: list[dict[str, Any]]) -> list[Fact]:
-    """Read CADCraft objects. Anything we do not know is kept whole, so it can never pass unnoticed."""
+    """Read the app's objects. Anything we do not know is kept whole, so it can never pass unnoticed."""
     out: list[Fact] = []
     for e in entities:
         g = e["geometry"]
@@ -181,6 +185,10 @@ def facts(entities: list[dict[str, Any]]) -> list[Fact]:
             u, v, size = g["u"], g["v"], g["size"]
             edges = (u["x"] * size["x"], u["y"] * size["x"], v["x"] * size["y"], v["y"] * size["y"])
             out.append(Fact("image", (g["insert"]["x"], g["insert"]["y"], *edges), g["path"].rsplit("/", 1)[-1]))
+        elif g["type"] == "solid":
+            out.append(Fact("solid", (math.cbrt(g["volume"]), *g["mid"])))
+        elif g["type"] in ("plane", "cylinder"):
+            out.append(Fact(g["type"], (*g["shape"], math.sqrt(g["area"]), *g["mid"])))
         else:
             out.append(Fact("other", (), g["type"] + ":" + json.dumps(g, sort_keys=True)))
     return merged(out)

@@ -5,6 +5,7 @@ The container has no network, so stdin and stdout are the only way in or out. St
 
 import base64
 import json
+import re
 import subprocess
 import sys
 import time
@@ -123,15 +124,15 @@ class Server:
             e.x("mousemove", a["x"], a["y"])
             e.x("click", "--repeat", a["amount"], "--delay", 60, 4 if a["direction"] == "up" else 5)
         elif name == "type":
-            # The app ignores the line feed xdotool sends for a newline, so press Return for each one.
-            for i, line in enumerate(a["text"].replace("\r\n", "\n").split("\n")):
-                if i:
+            # The app ignores the line feed xdotool sends for a newline, and at this speed letters overtake a tab. So
+            # both are pressed as keys, and the app gets time to react.
+            for part in re.split("([\n\t])", a["text"].replace("\r\n", "\n")):
+                if part:
                     f = e.frames()
-                    e.x("key", "Return")
-                    e.settle(f, 3)
-                if line:
-                    f = e.frames()
-                    e.x("type", "--delay", "25", "--", line)
+                    if part in "\n\t":
+                        e.x("key", "Return" if part == "\n" else "Tab")
+                    else:
+                        e.x("type", "--delay", "25", "--", part)
                     e.settle(f, 3)
         elif name == "key":
             e.x("key", "--", a["keys"])
@@ -204,9 +205,8 @@ class Server:
         return {}
 
 
-def main() -> None:
+def main(s: Any) -> None:
     out, sys.stdout = sys.stdout, sys.stderr  # nothing else may write to the reply channel
-    s = Server()
     for line in sys.stdin:
         req = json.loads(line)
         op = req.pop("op")
@@ -222,4 +222,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(Server())

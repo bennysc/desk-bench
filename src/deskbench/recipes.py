@@ -6,25 +6,26 @@ from concurrent.futures import ThreadPoolExecutor
 from random import Random
 from typing import Any
 
-from .apps import cadcraft
-from .env import ContainerEnv, Setup
+from .apps import module
+from .env import SETUPS, ContainerEnv, Setup
 from .geometry import compare, facts
 from .hand import perform
 
 EXACT = 1e-6  # mm. Both routes run the same engine on the same typed values, so nothing larger is acceptable.
 
 
-def check_case(env: ContainerEnv, start: list[dict[str, Any]], step: dict[str, Any], sabotage: Any = None) -> list[str]:
+def check_case(
+    env: ContainerEnv, start: list[dict[str, Any]], step: dict[str, Any], sabotage: Any = None, app: str = "cadcraft"
+) -> list[str]:
     """Do one command by mouse in the open app and by command with no window, and compare."""
+    m = module(app)
     undo_arrays = [{"cmd": "explode", "handles": ["@made"]}] if step.get("associative") else []
     made = env.replay([start, [{**step, "id": "made"} if undo_arrays else step], undo_arrays])
-    look = cadcraft.Look(made["states"][0], made["names"][0], cadcraft.CASE_VIEW)
-    ops = cadcraft.recipe(step, look)
+    look = m.Look(made["states"][0], made["names"][0], m.CASE_VIEW)
+    ops = m.recipe(step, look)
     if sabotage:
         ops = sabotage(ops)
-    first = [] if start else [("new", {"metric": True})]
-    zoom = {"mode": "window", "p1": cadcraft.CASE_VIEW[0], "p2": cadcraft.CASE_VIEW[1]}
-    env.call("fresh", start=start, setup=[*first, ("zoom", zoom)])
+    env.call("fresh", start=start, setup=m.setup(m.CASE_VIEW, start))
     bad = []
     if len(env.state()["entities"]) != len(made["states"][0]):
         return ["the start drawing is different"]
@@ -43,18 +44,23 @@ def check_case(env: ContainerEnv, start: list[dict[str, Any]], step: dict[str, A
     return bad
 
 
-def check_all(rounds: int, parallel: int, setup: Setup = "controls", size: tuple[int, int] = (1280, 720)) -> int:
+def check_all(
+    rounds: int, parallel: int, setup: Setup = "controls", size: tuple[int, int] = (1280, 720), app: str = "cadcraft"
+) -> int:
     """Every recipe with fresh random values each round. Returns the number of failures."""
+
+    m = module(app)
+    setup = setup if setup in SETUPS[app] else "standard"
 
     def one(cmd: str) -> tuple[str, int, list[str]]:
         bad, n = [], 0
-        with ContainerEnv(setup) as env:
+        with ContainerEnv(setup, app) as env:
             env.reset(size, 1, [])
             for k in range(rounds):
-                for i, (*start, step) in enumerate(cadcraft.cases(cmd, Random(f"{cmd}:{k}"))):
+                for i, (*start, step) in enumerate(m.cases(cmd, Random(f"{cmd}:{k}"))):
                     n += 1
                     try:
-                        found = check_case(env, start, step)
+                        found = check_case(env, start, step, app=app)
                     except Exception as ex:
                         found = [repr(ex)[:300]]
                     bad += [f"round {k} case {i}: {b}\n        {step}" for b in found]
@@ -62,7 +68,7 @@ def check_all(rounds: int, parallel: int, setup: Setup = "controls", size: tuple
 
     failures = 0
     with ThreadPoolExecutor(parallel) as pool:
-        for cmd, n, bad in pool.map(one, sorted(set(cadcraft.RECIPES) - {"view"})):
+        for cmd, n, bad in pool.map(one, sorted(set(m.RECIPES) - {"view"})):
             failures += len(bad)
             print(
                 f"{cmd:12} {'ok ' if not bad else 'BAD'} {n} cases", *bad[:4], sep="\n    " if bad else "", flush=True

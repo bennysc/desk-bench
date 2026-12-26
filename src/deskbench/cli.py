@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from .env import APPS
 from .models import MODELS
 from .replay import write_replay
 from .runner import Limits, run_task
@@ -23,6 +24,7 @@ def main() -> None:
     b.add_argument("--only", nargs="+", help="template names")
     b.add_argument("--quick", action="store_true", help="drafts: seconds, but nothing is proven in the real app")
     k = sub.add_parser("recipes", help="check every command-to-mouse recipe against its command")
+    k.add_argument("--app", choices=sorted(APPS), default="cadcraft")
     k.add_argument("--rounds", type=int, default=2)
     k.add_argument("--parallel", type=int, default=10)
     r = sub.add_parser("run", help="run models on tasks")
@@ -72,7 +74,7 @@ def main() -> None:
     elif a.cmd == "recipes":
         from .recipes import check_all
 
-        raise SystemExit(check_all(a.rounds, a.parallel))
+        raise SystemExit(check_all(a.rounds, a.parallel, app=a.app))
     elif a.cmd == "generate":
         from .generate import generate
 

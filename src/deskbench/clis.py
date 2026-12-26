@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .actions import TOOLS, CoordSpace
+from .apps import module
 
 if TYPE_CHECKING:
     from .runner import Desk
@@ -35,7 +36,7 @@ ones from the "desk" server. Call `start` first: it gives you the task and a scr
 
 - Call one tool at a time. After each action you get a new screenshot.
 - Positions are {coords}. The top-left corner is 0,0.
-- You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
+- You may zoom, pan, undo and correct mistakes freely. Only the final {file} is judged, and it must contain what \
 was asked for and nothing else.
 - Sizes and positions must be right to within {tolerance:g} mm.
 - The user may send a new message while you work. Do what it asks as well.
@@ -226,7 +227,12 @@ def play(desk: Desk, cli: Cli) -> None:
             args, stdin = command(
                 cli,
                 server.url,
-                PROMPT.format(coords=coords, steps=desk.limits.steps, tolerance=desk.task.tolerance),
+                PROMPT.format(
+                    file=module(desk.task.app).FILE,
+                    coords=coords,
+                    steps=desk.limits.steps,
+                    tolerance=desk.task.tolerance,
+                ),
                 Path(tmp),
             )
             with (desk.log.path / "cli.jsonl").open("wb") as out, (desk.log.path / "cli.err").open("wb") as err:

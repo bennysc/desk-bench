@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,6 +44,12 @@ def testers(names: list[str] | None) -> list[Model | Cli]:
 
 def passed(r: Run) -> bool:
     return bool(r["valid"] and r["grade"]["passed"])
+
+
+def untouched(task: Task, r: Run) -> bool:
+    """Said done with everything still as it was. A failure, but of another kind than a wrong answer."""
+    begin, final = [Fact.of(f) for f in task.begin], [Fact.of(f) for f in r["final"]]
+    return bool(r["valid"] and r["end"] == "done" and compare(final, begin)["passed"])
 
 
 def same_mistake(runs: list[Run]) -> list[Run]:
@@ -142,6 +148,8 @@ def report(tasks: list[Task], runs: list[Run], setup: str) -> tuple[str, list[Ru
             f"typed commands in {sum(bool(r.get('typed_commands')) for r in v)} of {len(v)} runs"
             for k, v in by.items()
         ]
+        gave_up = Counter(r["short"] for r in mine if untouched(task, r))
+        out += [f"- {k} gave up without changing anything in {n} of {len(by[k])} runs" for k, n in gave_up.items()]
         out += [f"- {n}" for n in notes]
         out += [
             f"- LOOK: {r['run']} tried to leave the app: {r['reached_out'][:2]}" for r in mine if r.get("reached_out")

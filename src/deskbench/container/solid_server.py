@@ -9,11 +9,13 @@ import subprocess
 import time
 from typing import Any
 
+import env_server
 from gui_env import Env
 
 APP = "/opt/solidcraft/solidcraft-0.73.0-linux-x86_64/bin/solidcraft"
 TOKEN = "ab" * 32  # only guards against other programs on the machine, and the container has none
-NAME = "SolidCraft"
+# What an administrator can switch off: the parts that need a network, and the assistant, which would do the work itself.
+POLICY = {"AiFeatures": 0, "CheckForUpdates": 0, "UsageStatistics": 0, "ShowDonateButton": 0, "ShowDiscordButton": 0}
 
 
 class SolidEnv(Env):
@@ -28,7 +30,10 @@ class SolidEnv(Env):
             "DISPLAY": ":10", "HOME": f"{self.dir}/home", "XDG_RUNTIME_DIR": f"{self.dir}/run", "PATH": "/usr/bin:/bin",
             "LANG": "C.UTF-8", "LIBGL_ALWAYS_SOFTWARE": "1", "WINIT_UNIX_BACKEND": "x11", "DO_NOT_TRACK": "1",
             "WINIT_X11_SCALE_FACTOR": str(scale), "SOLIDCRAFT_CONTROL_TOKEN": TOKEN,
+            "SOLIDCRAFT_POLICY_FILE": f"{self.dir}/policy.json",
         }  # fmt: skip
+        with open(f"{self.dir}/policy.json", "w") as f:
+            json.dump(POLICY, f)
         quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         screen = ["Xvfb", ":10", "-screen", "0", f"{size[0]}x{size[1]}x24", "-ac", "+extension", "RANDR", "-nolisten", "tcp"]  # fmt: skip
         self.ps.append(subprocess.Popen(screen, **quiet))
@@ -78,3 +83,165 @@ class SolidEnv(Env):
         if r.get("error"):
             raise RuntimeError(f"{m}: {str(r['error'])[:600]}")
         return r.get("result")
+
+    def frames(self) -> int:
+        return 0  # it does not count them; settle looks at what is on screen instead
+
+    def settle(self, before: int, limit: float = 8) -> None:
+        """Wait until nothing that shows is still changing: dialogs, the view, a preview, the design."""
+        t, last = time.time(), None
+        while time.time() - t < limit:
+            time.sleep(0.06)
+            u = self.call("ui.inspect")
+            busy = u["preview"]["busy"] or u["file_busy"]
+            sign = json.dumps([u[k] for k in ("tool", "dialog", "camera", "status", "windows", "hover", "viewport")])
+            sign += str(self.call("document.revision")["revision"])
+            if sign == last and not busy:
+                return
+            last = sign
+        self.late = getattr(self, "late", 0) + 1
+
+    def handles(self) -> dict[str, tuple[float, float]]:
+        return {h["name"]: (h["x"], h["y"]) for h in self.call("ui.handles")}
+
+
+def merged(faces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One entry per plane, cylinder and so on, however many faces the app cut it into. So it does not matter in which
+    steps the same solid was made."""
+    groups: dict[Any, dict[str, Any]] = {}
+    for f in faces:
+        kind, area, mid = f["surface_type"], f["area"], f["centroid"]
+        if kind == "plane":
+            n = f["plane_normal"]
+            shape = [*n, sum(a * b for a, b in zip(n, f["point"], strict=True))]
+        elif kind == "cylinder":
+            c = f["cylinder"]
+            a = c["axis"]
+            if next(x for x in a if abs(x) > 1e-6) < 0:  # an axis has no front and back
+                a = [-x for x in a]
+            along = sum(p * q for p, q in zip(c["origin"], a, strict=True))
+            shape = [*a, *(p - along * q for p, q in zip(c["origin"], a, strict=True)), c["radius"]]
+        else:
+            shape = []
+            kind = f"other {kind}"
+        shape = [round(x, 6) + 0.0 for x in shape]
+        key = (kind, *(round(x, 4) for x in shape), *([] if shape else [round(x, 3) for x in (area, *mid)]))
+        g = groups.setdefault(key, {"type": kind, "shape": shape, "area": 0.0, "sum": [0.0, 0.0, 0.0]})
+        g["area"] += area
+        g["sum"] = [s + area * m for s, m in zip(g["sum"], mid, strict=True)]
+    return [{"type": g["type"], "shape": g["shape"], "area": g["area"], "mid": [s / g["area"] for s in g["sum"]]} for g in groups.values()]  # fmt: skip
+
+
+class SolidServer(env_server.Server):
+    def __init__(self) -> None:
+        super().__init__()
+        self.built: dict[str, str] = {}
+
+    def replay(self, parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
+        """Run commands in a new design and read it after each part. The names are those of its bodies."""
+        if not self.e:
+            self.start([1920, 1080], 1)
+        self.open(parts[0])
+        states, names = [], []
+        for k, part in enumerate(parts):
+            if k:
+                self.run(part)
+            states.append(self.entities())
+            names.append([b["name"] for b in self.e.call("document.inspect", {"timeline": False})["bodies"]])
+        return {"states": states, "names": names, "design": self.e.call("document.export")["text"]}
+
+    def open(self, start: list[dict[str, Any]]) -> None:
+        """A new design with the start parts, opened as a file. Building them takes seconds, so each is built once."""
+        key = json.dumps(start)
+        if key not in self.built:
+            self.e.ex("file.new")
+            self.run(start)
+            self.built[key] = self.e.call("document.export")["text"]
+        self.e.call("document.import", {"text": self.built[key], "name": "Part"})
+
+    def run(self, steps: list[dict[str, Any]]) -> None:
+        for step in steps:
+            params = {k: v for k, v in step.items() if k != "cmd"}
+            if step["cmd"] == "camera":
+                self.e.call("ui.camera", params)
+            else:
+                self.e.ex(step["cmd"], params)
+
+    def start(self, size: list[int], scale: float, fill: bool = True) -> None:
+        self.e = SolidEnv((size[0], size[1]), scale, fill)
+        t = time.time()
+        while len(self.e.handles()) < 100:  # the window is drawn
+            if time.time() - t > 20:
+                raise RuntimeError("the window never drew its buttons")
+            self.e.x("mousemove", size[0] // 2, size[1] * 3 // 4)
+            time.sleep(0.2)
+
+    def reset(self, size: list[int], scale: float, setup: list[list[Any]], start: list[dict[str, Any]] | None = None,
+              window: list[int] | None = None, backdrop: str = "") -> dict[str, Any]:  # fmt: skip
+        self.start(size, scale, fill=not window)
+        self.box, self.scale = [0, 0, *size], scale
+        if window or backdrop:
+            raise ValueError("SolidCraft only fills the screen so far")
+        self.fresh(setup, start)
+        return {"boot_s": round(self.e.boot, 2)}
+
+    def fresh(self, setup: list[list[Any]], start: list[dict[str, Any]] | None = None) -> None:
+        """Open the start design. Its steps cannot be undone."""
+        self.open(start or [])
+        for method, params in setup:
+            self.e.call(method, params)
+        self.e.settle(0)
+
+    def entities(self) -> list[dict[str, Any]]:
+        out = []
+        for body in self.e.call("document.inspect", {"timeline": False, "measure": True})["bodies"]:
+            name = body["name"]
+            box = [[round(x, 6) for x in corner] for corner in (body["bbox"]["min"], body["bbox"]["max"])]
+            geometry = {"type": "solid", "volume": body["volume_mm3"], "mid": body["center_of_mass"], "box": box}
+            out.append({"handle": name, "geometry": geometry})
+            faces = self.e.ex("model.faces", {"body": name})["faces"]
+            out += [{"handle": f"{name}/{i}", "geometry": g} for i, g in enumerate(merged(faces))]
+        return out
+
+    def flat_entities(self) -> list[dict[str, Any]]:
+        return self.entities()
+
+    def state(self) -> dict[str, Any]:
+        u, d = self.e.call("ui.inspect"), self.e.call("document.inspect", {"timeline": "summary"})
+        with open(self.e.dir + "/app.log", errors="replace") as f:
+            f.seek(self.log_at)
+            app_log = f.read()
+            self.log_at = f.tell()
+        doing = u["tool"] or (u["dialog"] or {}).get("command") or (u["windows"] or [""])[0]
+        doing = doing or ("sketch" if d.get("active_sketch") else "")
+        return {
+            "entities": self.entities(),
+            # Named like CADCraft's: "Command:" means that nothing is going on.
+            "cmdline": {"prompt": f"{doing}..." if doing else "Command:", "buffer": "", "history": [u["status"] or {}]},
+            "undo": d["undo"],
+            "timeline": [[t["name"], t["type"], t.get("error")] for t in d["timeline"]],
+            "sketches": d["sketches"],
+            "params": {p["name"]: p["expression"] for p in d["params"]},
+            "view": u["camera"],
+            "dialog": u["dialog"],
+            "app_log": app_log[-4000:],
+        }
+
+    def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
+        """Where a control is on screen, by the name the app gives it. For our own tests and scripted solutions only."""
+        found = self.e.handles()
+        if label not in found:
+            raise ValueError(f"no control named {label!r}")
+        return [round(v * self.scale) for v in found[label]]
+
+    def controls(self) -> list[str]:
+        """The names of all controls on screen. For writing recipes."""
+        return sorted(self.e.handles())
+
+    def spot(self, **where: Any) -> list[int]:
+        """Where a place in the design or in the open sketch is on screen. For scripted solutions only."""
+        return [round(v * self.scale) for v in self.e.call("ui.at", where)]
+
+
+if __name__ == "__main__":
+    env_server.main(SolidServer())

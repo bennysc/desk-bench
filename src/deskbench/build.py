@@ -11,8 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from .apps import cadcraft
-from .env import ROOT, ContainerEnv, Setup
+from .apps import NoRoute, module
+from .env import ROOT, SETUPS, ContainerEnv, Setup
 from .geometry import TOLERANCE, Fact, arc, circle, compare, facts, line, merged, polyline, progress
 from .hand import perform
 from .oracle import Oracle, compile_steps
@@ -32,7 +32,7 @@ def solve(env: ContainerEnv, task: Task) -> dict[str, Any]:
     every: list[Step] = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
     made = env.replay([task.start, *([s] for s in every)])
     states, names, n = made["states"], made["names"], len(task.steps)
-    ops = compile_steps(every, states[:-1], names[:-1], task.view)
+    ops = compile_steps(every, states[:-1], names[:-1], task.view, task.app)
     begin, goal = facts(states[0]), facts(states[n])
     task.begin = [f.to_json() for f in begin]
     task.goal, task.oracle = [f.to_json() for f in goal], [op for o in ops[:n] for op in o]
@@ -86,9 +86,13 @@ def _doable_without_looking(task: Task, every: list[Step], made: dict[str, Any])
     keep = [k for k, s in enumerate(every) if s["cmd"] != "view"]
     try:
         compile_steps(
-            [every[k] for k in keep], [made["states"][k] for k in keep], [made["names"][k] for k in keep], task.view
+            [every[k] for k in keep],
+            [made["states"][k] for k in keep],
+            [made["names"][k] for k in keep],
+            task.view,
+            task.app,
         )
-    except cadcraft.NoRoute:
+    except NoRoute:
         return False
     return True
 
@@ -114,7 +118,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
     goal, final = [Fact.of(f) for f in task.goal], task.final
     if any(f.kind == "other" for f in final):
         bad.append("the goal contains objects the grader cannot compare")
-    if not compare(read_dxf(base64.b64decode(made["dxf"])), final, EXACT)["passed"]:
+    if "dxf" in made and not compare(read_dxf(base64.b64decode(made["dxf"])), final, EXACT)["passed"]:
         bad.append("ezdxf reads the saved file differently")
     bad += [
         f"passes when wrong: {why}"
@@ -130,7 +134,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
             bad.append("needs_view is set, but everything can be clicked from the first view")
     elif looks:
         bad.append("a step changes the view, but needs_view is not set")
-    elif unseen := cadcraft.hidden([*facts(states[0]), *final], task.view):
+    elif unseen := module(task.app).hidden([*facts(states[0]), *final], task.view):
         bad.append(f"{len(unseen)} shapes start out of sight or under a panel, such as {unseen[0].to_json()}")
 
     # Milestones: the goal is reached by the last command, not before, and no command moves away from it.
@@ -195,7 +199,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
 def check_steps(task: Task, made: dict[str, Any], setup: Setup, size: tuple[int, int]) -> list[str]:
     """After every single command, the drawing made by mouse must equal the one made by the command."""
     every = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
-    with ContainerEnv(setup) as env:
+    with ContainerEnv(setup, task.app) as env:
         env.reset(size, 1, task.setup, task.start)
         state = env.state()
         if state["undo"]:
@@ -247,6 +251,11 @@ def exam(task: Task, setup: Setup, size: tuple[int, int] | None, out: Path | Non
 GUI_CHECKS: list[tuple[Setup, tuple[int, int]]] = [("controls", (1920, 1080)), ("standard", (1280, 720))]
 
 
+def gui_checks(task: Task) -> list[tuple[Setup, tuple[int, int]]]:
+    """Both screens, each with the other setup. An app that has only the standard one gets that twice."""
+    return [(s if s in SETUPS[task.app] else "standard", size) for s, size in GUI_CHECKS]
+
+
 def check_gui(job: tuple[Task, dict[str, Any], Setup, tuple[int, int], str]) -> list[str]:
     task, made, setup, size, what = job
     try:
@@ -264,14 +273,15 @@ def build(seed: int, each: int, parallel: int, only: list[str] | None = None, qu
     tasks = [make(t, seed, i) for name, t in PUBLIC.items() for i in range(1, each + 1) if not only or name in only]
     bad: dict[str, list[str]] = {}
     made: dict[str, dict[str, Any]] = {}
-    with ContainerEnv() as env:
-        for t in tasks:
-            try:
-                bad[t.id], made[t.id] = check_headless(env, t)
-            except Exception as ex:
-                bad[t.id] = [repr(ex)[:600]]
+    for app in sorted({t.app for t in tasks}):
+        with ContainerEnv(app=app) as env:
+            for t in [t for t in tasks if t.app == app]:
+                try:
+                    bad[t.id], made[t.id] = check_headless(env, t)
+                except Exception as ex:
+                    bad[t.id] = [repr(ex)[:600]]
     good = [t for t in tasks if not bad[t.id]] if not quick else []
-    jobs = [(t, made[t.id], *c, what) for t in good for c in GUI_CHECKS for what in ("steps", "exam")]
+    jobs = [(t, made[t.id], *c, what) for t in good for c in gui_checks(t) for what in ("steps", "exam")]
     with ThreadPoolExecutor(parallel) as pool:
         for job, found in zip(jobs, pool.map(check_gui, jobs), strict=True):
             bad[job[0].id] += found

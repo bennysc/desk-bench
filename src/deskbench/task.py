@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .apps import module
 from .env import ROOT
 from .geometry import TOLERANCE, Fact, compare, error, facts
 
@@ -38,8 +39,9 @@ class Task:
     template: str
     kind: str
     prompt: str
-    view: list[list[float]]  # two corners of what is on screen at the start
+    view: Any  # what is on screen at the start: two corners, or for a 3D app where its camera is
     steps: list[Step]  # commands that reach the goal
+    app: str = "cadcraft"  # see apps/ and env.APPS
     start: list[Step] = field(default_factory=list)
     stages: list[Stage] = field(default_factory=list)
     begin: list[list[Any]] = field(default_factory=list)  # what the start file contains
@@ -62,8 +64,8 @@ class Task:
 
     @property
     def setup(self) -> list[tuple[str, dict[str, Any]]]:
-        first: list[tuple[str, dict[str, Any]]] = [] if self.start else [("new", {"metric": True})]
-        return [*first, ("zoom", {"mode": "window", "p1": self.view[0], "p2": self.view[1]})]
+        out: list[tuple[str, dict[str, Any]]] = module(self.app).setup(self.view, self.start)
+        return out
 
     @property
     def final(self) -> list[Fact]:
