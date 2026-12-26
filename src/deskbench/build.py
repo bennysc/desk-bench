@@ -61,9 +61,32 @@ def read_dxf(data: bytes) -> list[Fact]:
             out.append(arc(e.dxf.center.x, e.dxf.center.y, e.dxf.radius, a, b))
         elif kind == "LWPOLYLINE":
             out += polyline([(p[0], p[1], p[2]) for p in e.get_points("xyb")], e.closed)
+        elif kind == "TEXT":
+            out.append(Fact("text", (e.dxf.insert.x, e.dxf.insert.y, e.dxf.height, e.dxf.rotation), e.dxf.text))
+        elif kind == "MTEXT":
+            out.append(Fact("mtext", (e.dxf.insert.x, e.dxf.insert.y, e.dxf.char_height, e.get_rotation()), e.text))
+        elif kind == "DIMENSION":
+            names = ("linear", "aligned", "angular", "diameter", "radius")
+            turn = f" {e.dxf.angle % 180:g}" if e.dimtype == 0 else ""
+            spots = [
+                e.dxf.get(k, (0, 0, 0))[i] for k in ("defpoint2", "defpoint3", "defpoint", "defpoint4") for i in (0, 1)
+            ]
+            words = "" if e.dxf.text == "<>" else e.dxf.text
+            out.append(Fact("dim", (e.get_measurement(), *spots), f"{names[e.dimtype]}{turn}:{words}"))
         else:
             out.append(Fact("other", (), kind))
     return merged(out)
+
+
+def _doable_without_looking(task: Task, every: list[Step], made: dict[str, Any]) -> bool:
+    keep = [k for k, s in enumerate(every) if s["cmd"] != "view"]
+    try:
+        compile_steps(
+            [every[k] for k in keep], [made["states"][k] for k in keep], [made["names"][k] for k in keep], task.view
+        )
+    except cadcraft.NoRoute:
+        return False
+    return True
 
 
 def wrong(goal: list[Fact]) -> Iterator[tuple[str, list[Fact]]]:
@@ -82,6 +105,7 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
     bad: list[str] = []
     made = solve(env, task)
     states, n = made["states"], len(task.steps)
+    every = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
     goal, final = [Fact.of(f) for f in task.goal], task.final
     if any(f.kind == "other" for f in final):
         bad.append("the goal contains objects the grader cannot compare")
@@ -89,7 +113,13 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
         bad.append("ezdxf reads the saved file differently")
     bad += [f"passes when wrong: {why}" for why, f in wrong(final) if compare(merged(f), final)["passed"]]
 
-    if unseen := cadcraft.hidden([*facts(states[0]), *final], task.view):
+    looks = [k for k, s in enumerate(every) if s["cmd"] == "view"]
+    if task.needs_view:
+        if _doable_without_looking(task, every, made):
+            bad.append("needs_view is set, but everything can be clicked from the first view")
+    elif looks:
+        bad.append("a step changes the view, but needs_view is not set")
+    elif unseen := cadcraft.hidden([*facts(states[0]), *final], task.view):
         bad.append(f"{len(unseen)} shapes start out of sight or under a panel, such as {unseen[0].to_json()}")
 
     # Milestones: the goal is reached by the last command, not before, and no command moves away from it.
@@ -118,8 +148,9 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
         at += len(stage.steps)
 
     # Every command is needed.
-    every = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
     for k, step in enumerate(every):
+        if k in looks:
+            continue
         try:
             without = env.replay([task.start, every[:k] + every[k + 1 :]])["states"][1]
         except Exception:
@@ -165,6 +196,11 @@ def check_steps(task: Task, made: dict[str, Any], setup: Setup, size: tuple[int,
             r = compare(facts(state["entities"]), facts(made["states"][k]), EXACT)
             if not r["passed"] or len(state["entities"]) != len(made["states"][k]):
                 return [f"mouse and command differ {what}: {str(r['misses'][:2])[:300]} {str(r['extra'][:2])[:200]}"]
+            if k and every[k - 1]["cmd"] == "view":
+                (x0, y0), (x1, y1) = every[k - 1]["p1"], every[k - 1]["p2"]
+                cx, cy = state["view"]["center"]
+                if max(abs(cx - (x0 + x1) / 2), abs(cy - (y0 + y1) / 2)) > 0.01 * abs(y1 - y0):
+                    return [f"{what}: the app shows another place, {state['view']}"]
             if late or state["cmdline"]["prompt"].strip() != "Command:":
                 return [f"{what}: {late} actions unsettled, prompt {state['cmdline']['prompt']!r}"]
     return []

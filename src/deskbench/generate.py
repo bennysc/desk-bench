@@ -38,8 +38,9 @@ def draft(env: ContainerEnv, template: str, seed: int, i: int, requests: int, mo
         task.world = random_world(rng).to_json()
     states = solve(env, task)["states"]
     if not still:
-        zoom(task, rng, [f for s in (states[0], states[-1]) for f in facts(s)])
-    for _ in range(rng.randint(0, requests)):
+        if not task.needs_view:
+            zoom(task, rng, [f for s in (states[0], states[-1]) for f in facts(s)])
+    for _ in range(rng.randint(0, 0 if task.needs_view else requests)):
         state = solve(env, task)["states"][-1]
         if stage := interruption(task, state, rng):
             task.stages.append(stage)

@@ -48,6 +48,9 @@ class Task:
     milestones: list[float] = field(default_factory=list)  # share of the work done after each step
     # Really different ways to do the first part. Each must end in the same drawing. For prompts that say what, not how.
     other_ways: list[list[Step]] = field(default_factory=list)
+    # Something the work needs is too small to click, or out of sight, until the view is changed. The steps then say where
+    # to look: {"cmd": "view", "p1": [x, y], "p2": [x, y]}.
+    needs_view: bool = False
     # Set for generated variations. The tasks in the benchmark leave both open, and the run decides.
     world: dict[str, Any] = field(default_factory=dict)  # see world.py
     mode: str = ""  # "standard" or "controls"

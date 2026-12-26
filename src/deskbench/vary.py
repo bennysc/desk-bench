@@ -19,10 +19,10 @@ from .task import Stage, Step, Task
 from .templates import around
 
 # What moves with the part, and what does not. A parameter in neither list means the task cannot be moved.
-POINTS = {"p1", "p2", "p3", "center", "base", "side", "pick"}
+POINTS = {"p1", "p2", "p3", "center", "base", "side", "pick", "at"}
 LISTS = {"points", "vertices"}
 FIXED = {"id", "cmd", "radius", "closed", "handles", "handle", "h1", "h2", "delta", "angle", "factor", "erase", "distance",
-         "d1", "d2", "rows", "cols", "rowSpacing", "colSpacing", "count", "associative"}  # fmt: skip
+         "d1", "d2", "rows", "cols", "rowSpacing", "colSpacing", "count", "associative", "height", "text", "rotation"}  # fmt: skip
 NUMBER = r"-?\d+(?:\.\d+)?"
 PLACE = re.compile(rf"(?<![\d.,]){NUMBER},\s?{NUMBER}(?![\d])")
 ORIGIN = re.compile(r"(?<![\d.,-])0,0(?!\d|\.\d)")  # also at the end of a sentence

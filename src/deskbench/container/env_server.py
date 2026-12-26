@@ -47,6 +47,8 @@ class Server:
             self.e.check(scale)
         if backdrop:
             subprocess.run(["xsetroot", "-solid", backdrop], env=self.e.env, check=True)
+        # The fake mouse has no real wheel, so every notch reaches the app twice. 1.26 twice is the 1.6 of a real one.
+        self.e.ex("setvar", {"name": "ZOOMFACTOR", "value": 26})
         self.fresh(setup, start)
         return {"boot_s": round(self.e.boot, 2)}
 

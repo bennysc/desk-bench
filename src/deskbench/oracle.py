@@ -17,10 +17,12 @@ from .task import Op, Step, Task
 
 def compile_steps(steps: list[Step], states: list[Any], names: list[Any], view: list[list[float]]) -> list[list[Op]]:
     """Mouse and keyboard steps for each command. `states` and `names` are from just before each one."""
-    return [
-        cadcraft.recipe(step, cadcraft.Look(state, name, view))
-        for step, state, name in zip(steps, states, names, strict=True)
-    ]
+    out = []
+    for step, state, name in zip(steps, states, names, strict=True):
+        out.append(cadcraft.recipe(step, cadcraft.Look(state, name, view)))
+        if step["cmd"] == "view":
+            view = [step["p1"], step["p2"]]
+    return out
 
 
 def to_call(op: Op, env: ContainerEnv) -> tuple[str, dict[str, Any]]:

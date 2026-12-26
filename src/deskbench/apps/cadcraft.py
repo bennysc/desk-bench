@@ -101,6 +101,8 @@ class Look:
     def spot(self, handle: str, near: list[float] | None = None) -> Op:
         """A click on this object and nothing else; the one closest to `near`, or else the clearest."""
         own = [f for e in self.entities if e["handle"] == handle for f in facts([e])]
+        if any(f.kind in ("text", "mtext", "dim") for f in own):
+            raise NoRoute("no reliable way yet to click a label")
         if not own:
             raise NoRoute(f"object {handle} is not in the drawing")
         others = [f for e in self.entities if e["handle"] != handle for f in facts([e])]
@@ -178,6 +180,15 @@ def do_pline(s: Step, look: Look) -> list[Op]:
 def do_arc(s: Step, look: Look) -> list[Op]:
     only(s, "p1", "p2", "p3")
     return [ESC, ["tool", "Arc"], *say(pt(s["p1"]), "#" + pt(s["p2"]), "#" + pt(s["p3"]))]
+
+
+def do_view(s: Step, look: Look) -> list[Op]:
+    """Look at one part of the drawing, with Zoom Window and typed corners, so it works from any view.
+
+    Never the mouse wheel: how far a notch zooms differs from one computer to the next.
+    """
+    only(s, "p1", "p2")
+    return [ESC, ["tool", "Zoom Window"], *say(pt(s["p1"]), "#" + pt(s["p2"]))]
 
 
 def do_move(s: Step, look: Look) -> list[Op]:

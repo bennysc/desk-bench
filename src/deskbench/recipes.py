@@ -62,7 +62,7 @@ def check_all(rounds: int, parallel: int, setup: Setup = "controls", size: tuple
 
     failures = 0
     with ThreadPoolExecutor(parallel) as pool:
-        for cmd, n, bad in pool.map(one, sorted(cadcraft.RECIPES)):
+        for cmd, n, bad in pool.map(one, sorted(set(cadcraft.RECIPES) - {"view"})):
             failures += len(bad)
             print(
                 f"{cmd:12} {'ok ' if not bad else 'BAD'} {n} cases", *bad[:4], sep="\n    " if bad else "", flush=True

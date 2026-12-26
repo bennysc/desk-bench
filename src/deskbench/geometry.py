@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -18,7 +19,10 @@ TOLERANCE = 0.01  # mm. Typed values and object snaps are exact; a hand-placed c
 
 @dataclass(frozen=True)
 class Fact:
-    """kind and its numbers. line: x1 y1 x2 y2. circle: x y r. arc: x y r, then start and end point."""
+    """kind and its numbers. line: x1 y1 x2 y2. circle: x y r. arc: x y r, then start and end point.
+
+    text: x y height rotation, with the words as the note. dim: what it measures, then its four points.
+    """
 
     kind: str
     nums: tuple[float, ...]
@@ -33,8 +37,9 @@ class Fact:
         return Fact(row[0], nums, next((n for n in row[1:] if isinstance(n, str)), ""))
 
     def moved(self, dx: float, dy: float) -> Fact:
-        """The same shape shifted. The third number of a circle or arc is its radius, not a position."""
-        pos = [i for i in range(len(self.nums)) if not (self.kind in ("circle", "arc") and i == 2)]
+        """The same shape shifted. Not every number is a position, such as a radius or a text height."""
+        fixed = {"circle": (2,), "arc": (2,), "text": (2, 3), "mtext": (2, 3), "dim": (0,)}.get(self.kind, ())
+        pos = [i for i in range(len(self.nums)) if i not in fixed]
         nums = list(self.nums)
         for k, i in enumerate(pos):
             nums[i] += dx if k % 2 == 0 else dy
@@ -139,6 +144,15 @@ def facts(entities: list[dict[str, Any]]) -> list[Fact]:
             out.append(arc(g["center"]["x"], g["center"]["y"], g["radius"], g["start"], g["end"]))
         elif g["type"] == "lwPolyline":
             out += polyline([(v["p"]["x"], v["p"]["y"], v["bulge"]) for v in g["vertices"]], g["closed"])
+        elif g["type"] in ("text", "mText"):
+            words = g["value"] if g["type"] == "text" else g["contents"]
+            nums = (g["insert"]["x"], g["insert"]["y"], g["height"], g["rotation"])
+            out.append(Fact(g["type"].lower(), nums, words))
+        elif g["type"] == "dimension":
+            kind, more = next(iter(g["kind"].items())) if isinstance(g["kind"], dict) else (g["kind"], None)
+            turn = f" {more['rotation'] % 180:g}" if isinstance(more, dict) and "rotation" in more else ""
+            spots = [g[k][axis] for k in ("p13", "p14", "defpt", "p15") for axis in "xy"]
+            out.append(Fact("dim", (g["measurement"], *spots), f"{kind}{turn}:{g['text']}"))
         else:
             out.append(Fact("other", (), g["type"] + ":" + json.dumps(g, sort_keys=True)))
     return merged(out)
@@ -170,8 +184,21 @@ def progress(got: list[Fact], begin: list[Fact], want: list[Fact], tolerance: fl
 
 def _unmatched(these: list[Fact], those: list[Fact], tolerance: float) -> list[Fact]:
     """What is in the first list and not in the second, counting repeats."""
-    left, out = list(those), []
+    # Most shapes are exactly the same in both lists. Taking those out first keeps drawings of hundreds of shapes fast.
+    same = Counter(those) & Counter(these)
+    rest, left, spare = [], [], dict(same)
     for f in these:
+        if spare.get(f):
+            spare[f] -= 1
+        else:
+            rest.append(f)
+    for g in those:
+        if same.get(g):
+            same[g] -= 1
+        else:
+            left.append(g)
+    out = []
+    for f in rest:
         best = min(left, key=lambda g: error(f, g), default=None)
         if best is not None and error(f, best) <= tolerance:
             left.remove(best)
@@ -205,6 +232,8 @@ def compare(
 
 def points_on(f: Fact, count: int = 41) -> list[tuple[float, float]]:
     """Points spread along a shape, leaving out its very ends."""
+    if f.kind in ("text", "mtext", "dim"):
+        return [p for part in _outline(f) for p in points_on(part, 5)]
     ts = [(k + 0.5) / count for k in range(count)]
     if f.kind == "line":
         x1, y1, x2, y2 = f.nums
@@ -232,4 +261,37 @@ def distance(f: Fact, x: float, y: float) -> float:
         if (math.atan2(y - cy, x - cx) - start) % (2 * math.pi) <= _sweep(f):
             return abs(math.dist((x, y), (cx, cy)) - r)
         return min(math.dist((x, y), (x1, y1)), math.dist((x, y), (x2, y2)))
+    if f.kind in ("text", "mtext"):
+        x0, y0, size, turn = f.nums
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        across, up = (x - x0) * c + (y - y0) * s, -(x - x0) * s + (y - y0) * c
+        wide, low, high = _box(f)
+        return math.hypot(max(0.0, -across, across - wide), max(0.0, low - up, up - high))
+    if f.kind == "dim":  # its number sits next to the middle of its line, in letters about 2.5 mm high
+        return max(0.0, min(distance(part, x, y) for part in _outline(f)) - 5)
     return math.inf
+
+
+def _box(f: Fact) -> tuple[float, float, float]:
+    """About how wide a text is, and how far it reaches below and above its own corner."""
+    size, rows = f.nums[2], f.note.replace("\\P", "\n").split("\n")
+    wide, tall = max(len(r) for r in rows) * size * 0.95, len(rows) * size * 1.67
+    return (wide, -tall, 0.0) if f.kind == "mtext" else (wide, -0.3 * size, size)
+
+
+def _outline(f: Fact) -> list[Fact]:
+    """Roughly the room a label takes up, as lines."""
+    if f.kind == "dim":
+        _, ax, ay, bx, by, x, y, cx, cy = f.nums
+        kind = f.note.split(":")[0]
+        if not kind.startswith(("linear", "aligned")):
+            return [line(cx, cy, x, y)]
+        turn = math.radians(float(kind.split()[1])) if " " in kind else math.atan2(by - ay, bx - ax)
+        c, s = math.cos(turn), math.sin(turn)
+        ends = [(x + t * c, y + t * s) for t in ((ax - x) * c + (ay - y) * s, (bx - x) * c + (by - y) * s)]
+        return [line(ax, ay, *ends[0]), line(*ends[0], *ends[1]), line(*ends[1], bx, by)]
+    x, y, _, turn = f.nums
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    wide, low, high = _box(f)
+    p = [(x + a * c - b * s, y + a * s + b * c) for a, b in ((0, low), (wide, low), (wide, high), (0, high))]
+    return [line(*a, *b) for a, b in zip(p, [*p[1:], p[0]], strict=True)]

@@ -91,7 +91,13 @@ one. Generated tasks are for training.
 **Say what, not how.** A prompt may leave out any step that has only one possible answer. A task can carry a second, really
 different solution, and the build fails if the two end in different drawings.
 
+**Work you have to zoom in for.** The oracle can change its view with Zoom Window, and a task may start with details too
+small to click or out of sight. The build proves that such a task cannot be done by mouse from the first view. Drawings
+may now contain text and dimensions, and one with about 300 shapes is checked in about 15 seconds.
+
 ### Bugs in our own harness
+- One notch of the mouse wheel zoomed twice, 2.56 times instead of 1.6, because the virtual mouse sends each notch as a
+  press and a release and the app acts on both. Every model run so far had this. No task depends on the wheel.
 - We never told models the 0.01 mm tolerance. Haiku lost the belt task by rounding to two decimals, 0.05 mm out.
   The tolerance is now in the instructions.
 - The check for forbidden tools compared paths as text, so two good Helium runs were marked as void because of

@@ -63,6 +63,16 @@ one exceptional:
 - **No aiming contests.** A click may choose a tool, an object or a side. It must never decide a position or a size: those
   come from typed values, snaps or other objects. The prompt must give, or let one work out, every length and place, so
   "draw a line out from the box" needs to say how far. A click that is 3 pixels off must not change the oracle's drawing.
+- **Realistic beats clever.** Prefer a busy drawing and a request a real person would make, where the sizes must be found in
+  the drawing and one change means others. If the prompt holds every number, a strong model does the sums in its head and
+  hardly looks at the screen.
+- **Labels and dimensions** may be in the start drawing: `text`, `mtext`, `dimlinear`, `dimaligned`. They must still be
+  there at the end, unchanged. The oracle cannot click or edit them yet, and a dimension does not follow the shape it
+  measures, so never leave one that the edit makes wrong. Dimension numbers are 2.5 mm high whatever the drawing's size.
+- **Work that needs a closer look, or starts out of sight:** set `needs_view=True` and put
+  `{"cmd": "view", "p1": [x, y], "p2": [x, y]}` in the steps where the oracle should look. The build rejects the task if
+  everything could be clicked from the first view. The oracle uses Zoom Window. Never rely on the mouse wheel, since a
+  notch zooms differently on every computer, and do not tell the model to zoom.
 - **Keep it affordable:** the oracle may use at most 60 of the 100 actions.
 - **Not allowed:** wording that allows two different results, trick questions, tighter tolerance than the prompt states, fewer steps than a careful
   person needs, or rules that are graded but never stated.

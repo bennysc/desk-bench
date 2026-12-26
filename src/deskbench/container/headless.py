@@ -71,6 +71,8 @@ class Headless:
             return v
 
         for step in steps:
+            if step["cmd"] == "view":  # looking changes nothing
+                continue
             params = {k: fill(v) for k, v in step.items() if k not in ("id", "cmd")}
             r = self.tool("execute", {"command": step["cmd"], "params": params})
             if "id" in step and isinstance(r, dict):
