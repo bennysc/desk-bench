@@ -233,3 +233,12 @@ console, found none, and wrote its solver as an *expression* in the field calcul
 over all 88 pairs of mast and village, and worked out which lines of sight were free. It was right, in four minutes. That is
 impressive, but the task is there to see whether a model can picture hills. Expressions appear in dozens of places in the
 app, so we replaced the functions themselves in the app's own list. Plain sums, text and CASE still work.
+
+**What we tried for the maps.** Contours turned out to be easy for Sonnet. It picked radio mast sites (`masts`) and followed rainwater
+down to the lakes (`runoff`) without a mistake in 12 of 12 runs, partly by eye alone. DeepSeek failed. Drawing voting
+districts of equal size was easier still, 12 of 12 from a picture in about 20 seconds each, although our own solver needed up to
+18,000 tries. Sums and neighbours are symbols, and Sonnet searches those very well.
+
+So `estate` asks for a shape instead: split 64 fields among eight heirs so that every lot has the same shape. In packing the pieces
+are given. Here the shape itself has to be discovered. From a picture Sonnet got 3 of 16. Long arms on the outline give
+the shape away, so estates must fill at least 80% of their frame.

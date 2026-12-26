@@ -16,7 +16,8 @@ def do_fill(s: Step, look: Look) -> list[Op]:
     if set(s) != {"cmd", "layer", "field", "column", "row", "values"}:
         raise NoRoute("this way to fill a column has no recipe")
     first, field = s["row"] + 1, f'"{s["field"]}"'
-    rows = " ".join(f"when \"fid\"={first + k} then '{v}'" for k, v in enumerate(s["values"]))
+    rows_of = {v: [str(first + k) for k, w in enumerate(s["values"]) if w == v] for v in dict.fromkeys(s["values"])}
+    rows = " ".join(f"when \"fid\" in ({','.join(at)}) then '{v}'" for v, at in rows_of.items())
     return [
         ["layer", s["layer"]],
         ["tool", "mActionToggleEditing"],
