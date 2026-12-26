@@ -811,7 +811,9 @@ def panel(rng: Random, i: int) -> Task:
             [
                 {"cmd": "erase", "handles": [f"@f{k}" for k in range(6)]},
                 *fresh,
-                {"cmd": "stretch", "window": [[right - 20, y0 - 10], [right + 10, top + 10]], "delta": [grow, 0]},
+                {"cmd": "move", "handles": ["@h2", "@h3"], "delta": [grow, 0]},
+                {"cmd": "erase", "handles": ["@door"]},
+                {"cmd": "rectang", "p1": [x0, y0], "p2": [right + grow, top]},
                 {"cmd": "move", "handles": moved, "delta": [grow, 0]},
             ]
         ],
