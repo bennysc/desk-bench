@@ -26,7 +26,7 @@ class QgisEnv(SolidEnv):
             os.makedirs(f"{self.dir}/{d}", mode=0o700)
         self.env = {
             "DISPLAY": ":10", "HOME": f"{self.dir}/home", "XDG_RUNTIME_DIR": f"{self.dir}/run", "PATH": "/usr/bin:/bin",
-            "LANG": "C.UTF-8", "TMPDIR": f"{self.dir}/tmp", "DESKBENCH_SERVER": HERE,
+            "LANG": "C.UTF-8", "TMPDIR": f"{self.dir}/tmp", "SERVER_FOLDER": HERE,
         }  # fmt: skip
         quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         # At any other density than 96 the app scales its window by itself.
@@ -57,7 +57,7 @@ class QgisEnv(SolidEnv):
             f"{HERE}/qgis_inside.py",
             project,
         ]
-        env = {**self.env, "DESKBENCH_ASK": f"{folder}/ask-here"}
+        env = {**self.env, "ASK_FOLDER": f"{folder}/ask-here"}
         self.app = Asked(folder, command, env, self.dir)
         self.ps.append(self.app.process)
         self.app.ask("no_scripts")

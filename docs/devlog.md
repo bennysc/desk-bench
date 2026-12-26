@@ -242,3 +242,20 @@ districts of equal size was easier still, 12 of 12 from a picture in about 20 se
 So `estate` asks for a shape instead: split 64 fields among eight heirs so that every lot has the same shape. In packing the pieces
 are given. Here the shape itself has to be discovered. From a picture Sonnet got 3 of 16. Long arms on the outline give
 the shape away, so estates must fill at least 80% of their frame.
+
+**An easy corner gives an estate away.** The first `estate-1` had a corner where only 142 shapes were possible. Sonnet solved it in
+three of three runs, and `estate-2`, with at least 337 everywhere, in none. Every outer field must now allow at least 250.
+On the final pair Sonnet failed all nine runs. DeepSeek, which fails nearly everything else here, solved `estate-2`: it thought for
+four minutes, found a bar of four with a square on one end, and checked every lot. We read that run to be sure that no tool in the app
+had helped.
+
+**v0.1 is frozen.** 32 tasks from 16 templates in six apps. On the final version of each task, with three or more counted runs
+for nearly all, Sonnet failed 14 of the 32 more than half the time. Every app has at least two tasks that Sonnet or DeepSeek
+failed in every trial. These are trials, used to choose tasks. They are not scores.
+
+**The build was silent for half an hour.** It now makes tasks in parallel, reports each one once it is proven and says how
+long every phase took. The estate solver went from 145 s to 0.3 s for one task by keeping the fields as bits of a number.
+
+**A test that found our own name.** The test that searches the container for leaked answers failed on QGIS. It had found two
+variables called DESKBENCH in our own server. We renamed them instead of relaxing the test, and it now covers all six apps, not
+just CADCraft.

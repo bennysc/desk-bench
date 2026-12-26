@@ -5,7 +5,7 @@ from random import Random
 
 import pytest
 
-from deskbench.env import ContainerEnv
+from deskbench.env import SETUPS, ContainerEnv
 from deskbench.oracle import Scripted
 from deskbench.runner import Limits, run_task
 from deskbench.task import public_tasks
@@ -79,12 +79,15 @@ def test_typed_commands_work_only_where_they_should(tmp_path):
     assert not g["passed"] and g["progress"] == 0
 
 
-def test_the_answer_is_not_in_the_container():
-    [task] = public_tasks(["straggler-1"])
-    with ContainerEnv() as env:
+@pytest.mark.parametrize("name", ["straggler-1", "stack-1", "relink-1", "mitred-1", "runoff-1", "estate-1"])
+def test_the_answer_is_not_in_the_container(name):
+    """Neither the task file nor its prompt, in any app, once a run has started."""
+    [task] = public_tasks([name])
+    words = task.prompt[:40]
+    with ContainerEnv(SETUPS[task.app][0], app=task.app) as env:
         env.reset(SMALL, 1, task.setup, task.start)
-        look = "grep -rlF -e DESKBENCH -e 'meant to be identical' / --exclude-dir=proc --exclude-dir=sys; true"
-        r = subprocess.run(["docker", "exec", env.name, "sh", "-c", look], capture_output=True, text=True, timeout=100)
+        look = f"grep -rlF -e DESKBENCH -e '{words}' / --exclude-dir=proc --exclude-dir=sys; true"
+        r = subprocess.run(["docker", "exec", env.name, "sh", "-c", look], capture_output=True, text=True, timeout=300)
         assert r.stdout.strip() == ""
 
 

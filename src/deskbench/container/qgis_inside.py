@@ -12,8 +12,8 @@ from qgis.PyQt.QtCore import QPoint, QTimer
 from qgis.PyQt.QtWidgets import QAction, QApplication, QTableView, QWidget
 from qgis.utils import iface
 
-DIR = os.environ["DESKBENCH_ASK"]
-sys.path.insert(0, os.environ["DESKBENCH_SERVER"])
+DIR = os.environ["ASK_FOLDER"]
+sys.path.insert(0, os.environ["SERVER_FOLDER"])
 from qgis_make import read  # noqa: E402
 
 main = iface.mainWindow()
