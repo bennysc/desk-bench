@@ -47,14 +47,15 @@ def outcome(task: Task, r: dict[str, Any]) -> str:
     return "gave up" if untouched(task, r) else "wrong result"  # it stopped by itself, having changed nothing
 
 
-def main() -> None:
-    version, out, *more = sys.argv[1:]
+def counted(version: str, more: list[str]) -> list[dict[str, Any]]:
+    """One row per counted trial, with the folder it is in."""
     known: dict[str, tuple[Task, str]] = {}
     for t in public_tasks([version]):
         for setup in {t.mode, "standard"}:
             for v in versions(dataclasses.replace(t, mode=setup) if t.mode else t):
                 known[v] = (t, setup)
-    rows, seen = [], set()
+    rows: list[dict[str, Any]] = []
+    seen = set()
     for root in [HERE, *map(Path, more)]:
         history = root / "runs" / "tries.jsonl"
         for line in history.read_text(encoding="utf-8").splitlines() if history.exists() else []:
@@ -68,9 +69,14 @@ def main() -> None:
                 seen.add(r["run"])
                 rows.append(
                     {"task": batch["task"], "model": r["short"], "setup": batch["setup"], "outcome": outcome(known[batch["version"]][0], r),
-                     "steps": r["steps"], "minutes": round(r["seconds"] / 60, 1), "progress": round(r["grade"]["progress"], 2)}
+                     "steps": r["steps"], "minutes": round(r["seconds"] / 60, 1), "progress": round(r["grade"]["progress"], 2), "folder": path.parent}
                 )  # fmt: skip
-    rows.sort(key=lambda r: (r["task"], r["model"], r["setup"]))
+    return sorted(rows, key=lambda r: (r["task"], r["model"], r["setup"]))
+
+
+def main() -> None:
+    version, out, *more = sys.argv[1:]
+    rows = [{k: v for k, v in r.items() if k != "folder"} for r in counted(version, more)]
     Path(out).write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n", encoding="utf-8", newline="\n")
     print(len(rows), "runs")
 

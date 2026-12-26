@@ -110,9 +110,12 @@ def chips(action: dict[str, Any] | None, op: list[Any], command: str = "") -> li
         return []
     name, a = action["name"], action["args"]
     if name == "type":
-        lines = str(a["text"]).split("\n")
-        out = [("type", x[:46] + ("…" if len(x) > 46 else "")) for x in lines[:1] if x]
-        out += [("", x) for line in lines[1:] for x in ("Enter", line[:46]) if x]
+        out: list[Chip] = []
+        for part in re.split("([\n\t])", str(a["text"])):
+            if part in ("\n", "\t"):
+                out.append(("", "Enter" if part == "\n" else "Tab"))
+            elif part:
+                out.append(("" if out else "type", part[:46] + ("…" if len(part) > 46 else "")))
         return out
     if name == "key":
         return [("", "+".join(KEYS.get(k, k.capitalize()) for k in str(a["keys"]).split("+")))]
