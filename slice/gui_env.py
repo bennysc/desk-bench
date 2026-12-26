@@ -34,7 +34,7 @@ class Env:
             except OSError:
                 if s.app.poll() is not None: raise RuntimeError('app exited '+open(s.dir+'/app.log').read()[-1500:])
                 time.sleep(.1)
-        s.sock.settimeout(70); s.f=s.sock.makefile('r')
+        s.sock.settimeout(70); s.f=s.sock.makefile('r'); s.used=time.time()
         tok=[os.path.join(r,f) for r,_,fs in os.walk(s.dir) for f in fs if f.endswith('.token')]
         s.token=open(tok[0]).read().strip(); s.i=0; s.boot=time.time()-t
     def check(s,scale):
@@ -49,10 +49,16 @@ class Env:
             time.sleep(.1)
         raise RuntimeError(f'display check failed: window {got}, points {w}, want {s.size} at {scale}x')
     def call(s,m,p=None):
-        s.i+=1; s.sock.sendall((json.dumps({'id':s.i,'method':m,'params':p or {},'token':s.token})+'\n').encode())
-        r=json.loads(s.f.readline()); 
+        s.i+=1; line=(json.dumps({'id':s.i,'method':m,'params':p or {},'token':s.token})+'\n').encode()
+        # The app hangs up on us after about ten quiet minutes, and a model may think for longer than that.
+        # Only then do we call again: at any other time a lost connection means that something is wrong.
+        if time.time()-s.used>60: s.redial()
+        s.sock.sendall(line); r=json.loads(s.f.readline()); s.used=time.time()
         if not r.get('ok'): raise RuntimeError(f"{m}: {r.get('error')}")
         return r.get('result')
+    def redial(s):
+        s.f.close(); s.sock.close()
+        s.sock=socket.create_connection(('127.0.0.1',s.port),5); s.sock.settimeout(70); s.f=s.sock.makefile('r')
     def ex(s,c,p=None): return s.call('engine.execute',{'command':c,'params':p or {}})
     def x(s,*a): subprocess.run(['xdotool',*map(str,a)],env=s.env,check=True)
     def frames(s): return s.call('ui.inspect')['perf']['uiFrames']
