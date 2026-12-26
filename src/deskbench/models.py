@@ -71,7 +71,7 @@ def chat(
     body: dict[str, Any] = {
         "model": model.id,
         "messages": messages,
-        "tools": tools,
+        **({"tools": tools} if tools else {}),
         "max_tokens": max_tokens,
         "usage": {"include": True},
         "provider": {

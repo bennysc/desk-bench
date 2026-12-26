@@ -207,6 +207,9 @@ class _Server:
         return [{"type": "text", "text": text}, image]
 
 
+HIDDEN = ("ANTHROPIC_", "OPENROUTER_", "OPENAI_", "GEMINI_", "GOOGLE_", "CLAUDE")
+
+
 def play(desk: Desk, cli: Cli) -> None:
     from .runner import COORDS
 
@@ -215,8 +218,7 @@ def play(desk: Desk, cli: Cli) -> None:
     server = _Server(desk, cli.coords)
     coords = COORDS[cli.coords].format(w=desk.size[0], h=desk.size[1])
     # Without the API key the CLI can only use the subscription it is signed in to.
-    hidden = ("ANTHROPIC_", "OPENROUTER_", "OPENAI_", "GEMINI_", "GOOGLE_", "CLAUDE")
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(hidden)}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(HIDDEN)}
     try:
         with tempfile.TemporaryDirectory(prefix="desk-", ignore_cleanup_errors=True) as tmp:
             args, stdin = command(cli, server.url, PROMPT.format(coords=coords, steps=desk.limits.steps), Path(tmp))

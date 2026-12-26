@@ -21,6 +21,7 @@ def main() -> None:
     b.add_argument("--each", type=int, default=2, help="tasks per template")
     b.add_argument("--parallel", type=int, default=8)
     b.add_argument("--only", nargs="+", help="template names")
+    b.add_argument("--quick", action="store_true", help="drafts: seconds, but nothing is proven in the real app")
     k = sub.add_parser("recipes", help="check every command-to-mouse recipe against its command")
     k.add_argument("--rounds", type=int, default=2)
     k.add_argument("--parallel", type=int, default=10)
@@ -67,7 +68,7 @@ def main() -> None:
     elif a.cmd == "build":
         from .build import build
 
-        raise SystemExit(build(a.seed, a.each, a.parallel, a.only))
+        raise SystemExit(build(a.seed, a.each, a.parallel, a.only, a.quick))
     elif a.cmd == "recipes":
         from .recipes import check_all
 

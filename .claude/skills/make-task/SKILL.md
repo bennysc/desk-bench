@@ -8,11 +8,26 @@ description: Make or improve a DeskBench task template. Build it, let cheap test
 A template in `src/deskbench/templates.py` is a function that returns a `Task`: a prompt and the app commands that solve
 it, both written from the same random numbers. The goal, the milestones and the oracle are worked out from the commands.
 
+## What makes a task worth having
+
+Strong models already turn clear instructions into clicks. Given a drawing, they select everything, run LIST, read every
+coordinate as text and solve the job as arithmetic. A jigsaw, a missing side view and a fitting puzzle all fell to that.
+So each task must test **one named ability to see or to reason about space**, and must not have a way around it:
+
+- Write down the ability first, in a few words, such as "follow one wire through a tangle". One task family per ability.
+- The deciding information must be *seen*. Check the way around it: could someone who only had the text from LIST solve
+  it in 100 steps? If so, it tests arithmetic. A dense drawing of many separate short pieces, or a scanned picture in
+  the drawing, closes that way.
+- **Probe before you build.** Draw the picture, ask a model one question about it, and repeat with ten seeds. It takes a
+  minute. If the model answers right, the task will not be hard, whatever you build around it.
+- The rest should be easy: once you have seen the answer, few actions are left. Then a failure means what we say it means.
+
 ## The loop
 
 1. **Write the template.** Add it to `PUBLIC` only if it may be public. Held-out templates belong in the private repo,
    and their names must not appear here.
-2. **Build:** `uv run deskbench build --only NAME`. A task that fails any check is thrown away, with the reason. Fix the
+2. **Draft:** `uv run deskbench build --only NAME --quick` takes seconds. Try the draft on a model first (step 3). Only a
+   task worth keeping gets the full build, which takes minutes: `uv run deskbench build --only NAME`. A task that fails any check is thrown away, with the reason. Fix the
    template, never the check.
 3. **Try:** `uv run deskbench try NAME`, with `--setup controls` as well. It uses the command-line agents installed here,
    on their subscriptions, so it costs no API credit. Held-out tasks must not be tried this way: those plans may keep

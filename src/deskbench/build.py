@@ -244,8 +244,11 @@ def check_gui(job: tuple[Task, dict[str, Any], Setup, tuple[int, int], str]) -> 
     return [f"{what}, {setup} {size[0]}x{size[1]}: {b}" for b in found]
 
 
-def build(seed: int, each: int, parallel: int, only: list[str] | None = None) -> int:
-    """Writes every public task that passes all checks. Returns how many did not."""
+def build(seed: int, each: int, parallel: int, only: list[str] | None = None, quick: bool = False) -> int:
+    """Writes every public task that passes all checks. Returns how many did not.
+
+    `quick` leaves out the checks in the real app, which take minutes. For drafts only: see if a task is worth proving.
+    """
     tasks = [make(t, seed, i) for name, t in PUBLIC.items() for i in range(1, each + 1) if not only or name in only]
     bad: dict[str, list[str]] = {}
     made: dict[str, dict[str, Any]] = {}
@@ -255,10 +258,12 @@ def build(seed: int, each: int, parallel: int, only: list[str] | None = None) ->
                 bad[t.id], made[t.id] = check_headless(env, t)
             except Exception as ex:
                 bad[t.id] = [repr(ex)[:600]]
-    jobs = [(t, made[t.id], *c, what) for t in tasks if not bad[t.id] for c in GUI_CHECKS for what in ("steps", "exam")]
+    good = [t for t in tasks if not bad[t.id]] if not quick else []
+    jobs = [(t, made[t.id], *c, what) for t in good for c in GUI_CHECKS for what in ("steps", "exam")]
     with ThreadPoolExecutor(parallel) as pool:
         for job, found in zip(jobs, pool.map(check_gui, jobs), strict=True):
             bad[job[0].id] += found
+    proof = "DRAFT, not proven in the app; the oracle plans" if quick else "oracle perfect in"
     folder = ROOT / "tasks"
     folder.mkdir(exist_ok=True)
     for t in tasks:
@@ -268,5 +273,5 @@ def build(seed: int, each: int, parallel: int, only: list[str] | None = None) ->
         else:
             t.save(folder)
             steps = len(t.oracle) + sum(len(s.oracle) for s in t.stages)
-            print(f"{t.id:12} ok  {len(t.final)} facts, {len(t.stages)} changes, oracle perfect in {steps} actions")
+            print(f"{t.id:12} ok  {len(t.final)} facts, {len(t.stages)} changes, {proof} {steps} actions")
     return sum(bool(b) for b in bad.values())
