@@ -6,10 +6,10 @@ import base64
 import json
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import method
 from .actions import TOOLS, BadAction, CoordSpace, parse
@@ -18,8 +18,10 @@ from .env import ROOT, ContainerEnv, EnvError, Setup
 from .geometry import TOLERANCE, facts
 from .models import Model, ProviderError, chat
 from .oracle import Scripted
+from .reward import Reward
 from .runlog import RunLog, read_jsonl
 from .task import CANARY, Task, ready, score
+from .world import World
 
 SYSTEM = """You are using a CAD application through its window. You see a screenshot and act with a mouse and keyboard.
 
@@ -77,13 +79,17 @@ def trimmed(messages: list[dict[str, Any]], keep: int, most: int) -> list[dict[s
 def run_task(
     task: Task,
     model: Model | Scripted | Cli,
-    setup: Setup = "standard",
+    setup: Setup | None = None,
     out: Path | None = None,
     limits: Limits | None = None,
-    size: tuple[int, int] = (1920, 1080),
+    size: tuple[int, int] | None = None,
     tolerance: float = TOLERANCE,
 ) -> dict[str, Any]:
+    """Where the run happens comes from the arguments, else from the task, else the usual screen and setup."""
     limits = limits or Limits()
+    setup = setup or cast(Setup, task.mode or "standard")
+    world = World(screen=size) if size else World.of(task.world)
+    size = world.screen
     stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     log = RunLog((out or ROOT / "runs") / f"{task.id}_{model.short}_{stamp}")
     meta = {
@@ -96,6 +102,7 @@ def run_task(
         "short": model.short,
         "coords": model.coords,
         "size": size,
+        "world": asdict(world),
     }
     log.write("meta.json", {"canary": CANARY, **meta, "limits": vars(limits), "started": datetime.now(UTC).isoformat()})
     res: dict[str, Any] = {
@@ -118,7 +125,7 @@ def run_task(
     t0 = time.time()
     try:
         with ContainerEnv(setup) as env:
-            env.reset(size, 1, task.setup, task.start)
+            env.reset(size, world.scale, task.setup, task.start, world.window, world.backdrop)
             state = env.state()
             log.env(0, state, action=None)
             desk = Desk(task, env, log, limits, size, res)
@@ -135,6 +142,9 @@ def run_task(
             entities = env.flat_entities()
             res["grade"] = score(task, entities, res["requests_sent"], desk.at_change, tolerance)
             res["final"] = [f.to_json() for f in facts(entities)]
+            # Taking arrays apart can still change the value of the last drawing.
+            desk.reward.step(entities, res["requests_sent"])
+            res["reward"] = desk.reward.finish(res["grade"]["passed"] and res["end"] in VALID_ENDS)
             res["typed_commands"] = method.typed_commands(
                 read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl")
             )
@@ -163,6 +173,7 @@ class Desk:
         self.task, self.env, self.log, self.limits, self.size, self.res = task, env, log, limits, size, res
         self.idle = 0
         self.at_change: list[dict[str, Any]] | None = None  # the drawing when the first change was sent
+        self.reward = Reward(task)  # for the logs; the agent never sees it
         self.png = env.screenshot()
 
     def next_step(self) -> int:
@@ -203,7 +214,8 @@ class Desk:
             res["late"] += not timing["settled"]
             res["app_seconds"] = round(res["app_seconds"] + timing["act_s"], 2)
             state = self.env.state()
-            self.log.env(step, state, action=vars(action), **timing)
+            earned = self.reward.step(state["entities"], res["requests_sent"])
+            self.log.env(step, state, action=vars(action), reward=earned, **timing)
             self.png = self.env.screenshot()
             if ready(self.task, res["requests_sent"], state["entities"], state["cmdline"]["prompt"]):
                 self.at_change = self.at_change or state["entities"]

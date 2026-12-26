@@ -48,13 +48,25 @@ class Headless:
     def run(self, steps: list[dict[str, Any]], names: dict[str, list[str]]) -> None:
         """Steps look like {"id": "a", "cmd": "circle", ...params}. "@a" in a parameter is the object step a made."""
 
+        def named(ref: str) -> list[str]:
+            if ref.startswith("@circle:"):  # "@circle:x,y,r" is whichever circle is there now
+                want = [float(n) for n in ref[8:].split(",")]
+                for e in self.entities():
+                    g = e["geometry"]
+                    if g["type"] == "circle":
+                        have = (g["center"]["x"], g["center"]["y"], g["radius"])
+                        if max(abs(a - b) for a, b in zip(have, want, strict=True)) < 1e-6:
+                            return [e["handle"]]
+                raise RuntimeError(f"no circle at {ref[8:]}")
+            return names[ref[1:]]
+
         def fill(v: Any) -> Any:
             if isinstance(v, str) and v.startswith("@"):
-                return names[v[1:]][0]
+                return named(v)[0]
             if isinstance(v, list):
                 flat: list[Any] = []
                 for x in v:
-                    flat += names[x[1:]] if isinstance(x, str) and x.startswith("@") else [fill(x)]
+                    flat += named(x) if isinstance(x, str) and x.startswith("@") else [fill(x)]
                 return flat
             return v
 

@@ -78,6 +78,19 @@ subscription, with only our mouse, keyboard and screenshots, and reports what ea
 use: the four harder tasks with typed commands off. Sonnet and Helium solved all four. Haiku solved three.
 So they are harder than the first twelve, and still not hard.
 
+**A reward for every step, for training only.** Each step earns the change in what the drawing is worth: work done, minus
+damage, minus clutter, with part credit for a shape that is nearly right. Undoing something gives back what it earned, and
+a new request in the middle never costs anything. Scored from the logs of 32 recorded runs, every valid pass totals 1.0,
+and a failed run with 9 of 10 shapes right gets 0.22. The benchmark itself stays pass or fail.
+
+**From one task to many.** `deskbench generate` varies where the part sits, the zoom, the screen, scaling and window, typed
+commands on or off, extra requests along the way, and how places are put into words: "60% of the way across from the
+rectangle's left edge", "halfway between the centres of these two". The benchmark stays a fixed set of tasks written one by
+one. Generated tasks are for training.
+
+**Say what, not how.** A prompt may leave out any step that has only one possible answer. A task can carry a second, really
+different solution, and the build fails if the two end in different drawings.
+
 ### Bugs in our own harness
 - We never told models the 0.01 mm tolerance. Haiku lost the belt task by rounding to two decimals, 0.05 mm out.
   The tolerance is now in the instructions.
@@ -93,3 +106,7 @@ So they are harder than the first twelve, and still not hard.
 - Runs started in the same millisecond shared a folder name and overwrote each other. Those batches were
   thrown away.
 - The default secret scanner let an OpenRouter-style key through. Custom rules now catch it.
+- The generator moved a part but left "0,0" in the prompt when it ended a sentence, so words and goal disagreed. The
+  oracle cannot notice this, because it follows the commands and never reads the prompt. A unit test caught it before any
+  task was used. A task is now rejected if an old place is still named. Reading the position back from the prompt alone
+  matched the goal on all 58 drafts of the five templates that name one.

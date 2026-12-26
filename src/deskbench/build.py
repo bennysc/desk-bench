@@ -136,6 +136,11 @@ def check_headless(env: ContainerEnv, task: Task) -> tuple[list[str], dict[str, 
     if not any("@" in str(s) for s in every) and len(every) > 1:
         if not compare(facts(env.replay([task.start, every[::-1]])["states"][1]), final)["passed"]:
             bad.append("doing the steps in reverse order fails")
+    for k, way in enumerate(task.other_ways, 1):
+        if sorted(s["cmd"] for s in way) == sorted(s["cmd"] for s in task.steps):
+            bad.append(f"other way {k} uses the same commands, so it proves nothing")
+        if not compare(facts(env.replay([task.start, way])["states"][1]), goal, EXACT)["passed"]:
+            bad.append(f"other way {k} ends in a different drawing, so the prompt may allow two answers")
     if env.replay([task.start, every])["states"][1] != states[-1]:
         bad.append("building it twice gives different results")
     longest = len(task.oracle) + sum(len(s.oracle) for s in task.stages)
@@ -165,7 +170,7 @@ def check_steps(task: Task, made: dict[str, Any], setup: Setup, size: tuple[int,
     return []
 
 
-def exam(task: Task, setup: Setup, size: tuple[int, int], out: Path | None = None) -> list[str]:
+def exam(task: Task, setup: Setup, size: tuple[int, int] | None, out: Path | None = None) -> list[str]:
     """The oracle takes the test through the same runner and grader as a model. Only a perfect score will do."""
     with tempfile.TemporaryDirectory() as tmp:
         r = run_task(task, Oracle(task), setup, out or Path(tmp), Limits(), size, tolerance=EXACT)
@@ -177,9 +182,18 @@ def exam(task: Task, setup: Setup, size: tuple[int, int], out: Path | None = Non
         and g["progress"] == 1
         and not (g["unexpected"] or g["misses"] or r["bad_actions"] or r["late"] or r["typed_commands"])
         and r["requests_sent"] == n
+        and abs(r["reward"]["total"] - 1) < 0.001
         and (not n or g["change"] == {"sent": n, "applied": True, "old_gone": True})
     )
-    return [] if perfect else [f"the oracle does not score perfectly: {r['end']} {r.get('error', '')} {str(g)[:500]}"]
+    return (
+        []
+        if perfect
+        else [
+            f"the oracle does not score perfectly: {r['end']} {r.get('error', '')} {str(g)[:500]} reward {r.get('reward')}"[
+                :900
+            ]
+        ]
+    )
 
 
 GUI_CHECKS: list[tuple[Setup, tuple[int, int]]] = [("controls", (1920, 1080)), ("standard", (1280, 720))]

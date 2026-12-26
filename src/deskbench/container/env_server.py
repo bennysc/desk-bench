@@ -21,18 +21,59 @@ class Server:
     def __init__(self) -> None:
         self.e: Any = None
         self.log_at = 0
+        self.box = [0, 0, 0, 0]  # where the app is on the screen
 
     def replay(self, parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
         return headless.replay(parts)
 
     def reset(
-        self, size: list[int], scale: float, setup: list[list[Any]], start: list[dict[str, Any]] | None = None
+        self,
+        size: list[int],
+        scale: float,
+        setup: list[list[Any]],
+        start: list[dict[str, Any]] | None = None,
+        window: list[int] | None = None,
+        backdrop: str = "",
     ) -> dict[str, Any]:
-        """A fresh app. `start` is built without a window and opened as a file, so its steps cannot be undone."""
-        self.e = Env(10, tuple(size), scale)
-        self.e.check(scale)
+        """A fresh app. `start` is built without a window and opened as a file, so its steps cannot be undone.
+
+        The app fills the screen, unless `window` gives it a place and size and a title bar.
+        """
+        self.e = Env(10, tuple(size), scale, fill=not window)
+        self.box = [0, 0, *size]
+        if window:
+            self.place(window, scale)
+        else:
+            self.e.check(scale)
+        if backdrop:
+            subprocess.run(["xsetroot", "-solid", backdrop], env=self.e.env, check=True)
         self.fresh(setup, start)
         return {"boot_s": round(self.e.boot, 2)}
+
+    def place(self, window: list[int], scale: float) -> None:
+        """Put the window somewhere and make sure it really is there. The title bar comes on top of the size asked for."""
+        e = self.e
+        time.sleep(1.2)
+        found = subprocess.run(["xdotool", "search", "--name", "^CADCraft"], env=e.env, capture_output=True, text=True)
+        wid = found.stdout.split()[0]
+        undo = ["wmctrl", "-r", "CADCraft", "-b", "remove,maximized_vert,maximized_horz"]
+        subprocess.run(undo, env=e.env)
+        time.sleep(0.3)
+        x, y, w, h = window
+        e.x("windowsize", wid, w, h, "windowmove", wid, x, y)
+        last = None
+        for _ in range(40):
+            time.sleep(0.2)
+            out = subprocess.run(["xwininfo", "-id", wid], env=e.env, capture_output=True, text=True).stdout
+            read = {k.strip(): v.strip() for k, _, v in (row.partition(":") for row in out.splitlines())}
+            box = [int(read[k]) for k in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")]
+            points = e.call("ui.inspect")["window"]
+            fits = abs(box[2] - w) <= 2 and abs(box[3] - h) <= 2 and abs(points[0] * scale - box[2]) < 1.5
+            if fits and box == last:
+                self.box = box
+                return
+            last = box
+        raise RuntimeError(f"the window is at {last}, not {window}")
 
     def fresh(self, setup: list[list[Any]], start: list[dict[str, Any]] | None = None) -> None:
         """Open a start file in the running app, then run the setup commands."""
@@ -121,20 +162,20 @@ class Server:
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
         """Where a control is, in screen pixels. For our own tests and scripted solutions only."""
-        scale = self.e.size[0] / self.e.call("ui.inspect")["window"][0]
+        scale = self.box[2] / self.e.call("ui.inspect")["window"][0]
         for i in self.elements():
             x, y, w, h = i["rect"]
             if i.get("visible", True) and i["role"] == role and i["label"] == label and w < max_width:
-                return [round((x + w / 2) * scale), round((y + h / 2) * scale)]
+                return [self.box[0] + round((x + w / 2) * scale), self.box[1] + round((y + h / 2) * scale)]
         raise ValueError(f"no {role} labelled {label!r}")
 
     def pixel(self, x: float, y: float) -> list[int]:
         """Where a point of the drawing is on screen. For our own tests and scripted solutions only."""
         ui = self.e.call("ui.inspect")
-        scale, view, (left, top, w, h) = self.e.size[0] / ui["window"][0], ui["view"], ui["canvasRect"]
+        scale, view, (left, top, w, h) = self.box[2] / ui["window"][0], ui["view"], ui["canvasRect"]
         k = h / view["height"]
         px, py = left + w / 2 + (x - view["center"][0]) * k, top + h / 2 - (y - view["center"][1]) * k
-        return [round(px * scale), round(py * scale)]
+        return [self.box[0] + round(px * scale), self.box[1] + round(py * scale)]
 
     def elements(self) -> list[dict[str, Any]]:
         found = self.e.call("ui.elements")

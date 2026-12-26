@@ -98,6 +98,17 @@ def test_builder_rejects_commands_that_are_wasted_or_wander():
         assert "undoes earlier progress" in wrong_with(hole, away, back)
 
 
+def test_builder_catches_a_prompt_with_two_answers():
+    square = {"id": "s", "cmd": "rectang", "p1": [10, 10], "p2": [40, 40]}
+    lines = {"cmd": "line", "points": [[10, 10], [40, 10], [40, 40], [10, 40]], "closed": True}
+    off = {**lines, "points": [[10, 10], [40, 10], [40, 40.5], [10, 40]]}
+    with ContainerEnv() as env:
+        for way, says in ((lines, ""), (off, "two answers"), (square, "proves nothing")):
+            task = Task("t", "t", "short", "", [[-20, -20], [90, 90]], [square], other_ways=[[way]])
+            bad = " ".join(check_headless(env, task)[0])
+            assert says in bad if says else bad == ""
+
+
 def test_recipe_checker_catches_broken_recipes():
     with ContainerEnv("controls") as env:
         env.reset((1280, 720), 1, [])

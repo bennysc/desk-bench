@@ -10,6 +10,7 @@ from .models import MODELS
 from .replay import write_replay
 from .runner import Limits, run_task
 from .task import public_tasks
+from .templates import PUBLIC
 
 
 def main() -> None:
@@ -32,6 +33,18 @@ def main() -> None:
     r.add_argument("--cost", type=float, default=Limits.cost_usd, help="stop a run at this many dollars")
     r.add_argument("--out", type=Path)
     r.add_argument("--setup", choices=["standard", "controls"], default="standard")
+    g = sub.add_parser("generate", help="many checked variations of templates, for training")
+    g.add_argument("templates", nargs="+", choices=[*PUBLIC, "all"])
+    g.add_argument("--count", type=int, default=10, help="per template")
+    g.add_argument("--seed", type=int, required=True)
+    g.add_argument("--requests", type=int, default=2, help="add up to this many new requests to a task")
+    g.add_argument(
+        "--mode", choices=["standard", "controls", "both"], default="both", help="typed commands on, off, or mixed"
+    )
+    g.add_argument("--exams", default="all", help="how many the oracle must sit in the real app: all, none or a number")
+    g.add_argument("--still", action="store_true", help="keep the place, the view and the screen as in the benchmark")
+    g.add_argument("--parallel", type=int, default=8)
+    g.add_argument("--out", type=Path, required=True)
     t = sub.add_parser("try", help="cheap trial of draft tasks, with a report on what to improve")
     t.add_argument("tasks", nargs="+", help="task ids or template names")
     t.add_argument(
@@ -59,6 +72,11 @@ def main() -> None:
         from .recipes import check_all
 
         raise SystemExit(check_all(a.rounds, a.parallel))
+    elif a.cmd == "generate":
+        from .generate import generate
+
+        chosen = list(PUBLIC) if "all" in a.templates else a.templates
+        generate(chosen, a.count, a.seed, a.requests, a.mode, a.exams, a.parallel, a.still, a.out)
     elif a.cmd == "try":
         from .tries import trial
 
