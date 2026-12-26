@@ -769,7 +769,7 @@ def panel(rng: Random, i: int) -> Task:
         y -= 16 + h + 14
     size, middle = FANS[new], y0 + edge + tall / 2 + pitch * (rows - 1 - fan_row)
     place = (fan_at, middle - size / 2)
-    look = around(fan_at - 12, y0, right + max(grow, 0), top)  # clear of the view cube and the command line
+    look = around(fan_at - 12, y0 - 45, right + max(grow, 0), top)  # clear of the view cube and the command line
     fresh = device(new, *place)[2]
     return Task(
         id=f"panel-{i}",
@@ -845,59 +845,219 @@ def crate_moves(crates: list[Crate], at: tuple[int, ...]) -> tuple[bool, list[tu
     return clear, out
 
 
-def shuffle(rng: Random, least: int, most: int) -> tuple[list[Crate], tuple[int, ...], tuple[int, ...], int]:
-    """Crates in a room, where they start, where they stand when the first one can leave, and the fewest moves.
+def plan(crates: list[Crate]) -> tuple[int, set[tuple[int, ...]]]:
+    """The fewest moves that get the first crate out, and every way the others can stand at the end of such a plan.
 
-    Every position the crates can reach is searched, so the number of moves is proven, and so is that every shortest
-    plan leaves the other crates in the same places.
+    Every position the crates can reach is searched, so both are proven. No moves means it cannot leave.
     """
-    while True:
-        row = rng.randint(1, 4)
-        crates: list[Crate] = [(rng.randint(0, 2), row, 2, True)]
-        used = {(crates[0][0], row), (crates[0][0] + 1, row)}
-        for _ in range(300):
-            if len(crates) == 12:
-                break
-            size, across = rng.choice([2, 2, 3]), rng.random() < 0.5
-            x, y = rng.randint(0, ROOM - (size if across else 1)), rng.randint(0, ROOM - (1 if across else size))
-            cells = {(x + (j if across else 0), y + (0 if across else j)) for j in range(size)}
-            if (across and y == row) or used & cells:
-                continue
-            used |= cells
-            crates.append((x, y, size, across))
-        first = tuple(c[0] if c[3] else c[1] for c in crates)
-        after: dict[tuple[int, ...], list[tuple[int, ...]]] = {}
-        done, todo = [], [first]
-        while todo and len(after) < 30000:
-            at = todo.pop()
-            if at in after:
-                continue
+    first = tuple(c[0] if c[3] else c[1] for c in crates)
+    after: dict[tuple[int, ...], list[tuple[int, ...]]] = {}
+    done, todo = [], [first]
+    while todo:
+        at = todo.pop()
+        if at not in after:
             clear, after[at] = crate_moves(crates, at)
-            if clear:
-                done.append(at)
+            done += [at] if clear else []
             todo += [t for t in after[at] if t not in after]
-        if todo or not done:
-            continue
-        left = dict.fromkeys(done, 1)  # moves still needed from each position
-        ring = done
-        while ring:
-            ring = [t for at in ring for t in after[at] if left.setdefault(t, left[at] + 1) == left[at] + 1]
-            ring = list(dict.fromkeys(ring))
-        for start in rng.sample(sorted(left), len(left)):
-            if not least <= left[start] <= most:
-                continue
-            ends, ring = set(), [start]  # where shortest plans end
-            while ring:
-                ends |= {at[1:] for at in ring if left[at] == 1}
-                ring = list({t for at in ring for t in after[at] if left[t] == left[at] - 1})
-            if len(ends) == 1:
-                return crates, start, (ROOM, *ends.pop()), left[start]
+    left = dict.fromkeys(done, 1)  # moves still needed from each position
+    ring = done
+    while ring:
+        fresh = list(dict.fromkeys(t for at in ring for t in after[at] if t not in left))
+        left.update(dict.fromkeys(fresh, left[ring[0]] + 1))
+        ring = fresh
+    if first not in left:
+        return 0, set()
+    ends, ring = set(), [first]
+    while ring:
+        ends |= {at[1:] for at in ring if left[at] == 1}
+        ring = list({t for at in ring for t in after[at] if left[t] == left[at] - 1})
+    return left[first], ends
+
+
+# Rooms with a long shortest plan and only one end to it are rare: about one in a thousand random rooms. These were found
+# by trying random rooms and keeping those that `plan` proves. Each row: the moves, the crates at the start (column, row,
+# length, lying across), and where each stands at the end, along its rails. The first crate is the one that leaves.
+ROOMS: tuple[tuple[int, tuple[Crate, ...], tuple[int, ...]], ...] = (
+    (
+        31,
+        (
+            (0, 3, 2, True),
+            (0, 0, 3, True),
+            (3, 0, 2, False),
+            (1, 5, 2, True),
+            (3, 2, 2, True),
+            (2, 2, 2, False),
+            (3, 5, 3, True),
+            (5, 2, 3, False),
+            (4, 3, 2, False),
+            (4, 0, 2, True),
+            (0, 4, 2, False),
+            (1, 1, 2, True),
+            (2, 4, 2, True),
+        ),
+        (6, 0, 1, 0, 1, 4, 3, 0, 1, 3, 1, 1, 0),
+    ),
+    (
+        26,
+        (
+            (0, 3, 2, True),
+            (2, 1, 2, False),
+            (5, 2, 2, False),
+            (0, 0, 2, False),
+            (0, 2, 2, True),
+            (4, 0, 3, False),
+            (5, 0, 2, False),
+            (3, 5, 2, True),
+            (3, 0, 2, False),
+            (2, 3, 2, False),
+            (1, 0, 2, True),
+            (3, 3, 2, False),
+            (1, 4, 2, False),
+        ),
+        (6, 1, 4, 0, 0, 0, 1, 0, 1, 4, 2, 4, 0),
+    ),
+    (
+        23,
+        (
+            (1, 1, 2, True),
+            (1, 0, 3, True),
+            (4, 0, 2, True),
+            (4, 1, 2, False),
+            (5, 4, 2, False),
+            (2, 5, 3, True),
+            (2, 2, 2, False),
+            (4, 3, 2, True),
+            (0, 0, 2, False),
+            (5, 1, 2, False),
+            (2, 4, 3, True),
+            (0, 3, 2, True),
+        ),
+        (6, 0, 3, 4, 4, 1, 2, 3, 4, 2, 1, 0),
+    ),
+    (
+        22,
+        (
+            (2, 4, 2, True),
+            (3, 1, 2, False),
+            (4, 2, 2, True),
+            (3, 0, 2, True),
+            (1, 1, 2, True),
+            (0, 0, 3, True),
+            (4, 3, 2, False),
+            (5, 0, 2, False),
+            (3, 5, 2, True),
+            (0, 4, 2, False),
+            (2, 3, 2, True),
+            (1, 3, 3, False),
+        ),
+        (6, 0, 2, 4, 4, 0, 2, 2, 1, 4, 2, 1),
+    ),
+    (
+        22,
+        (
+            (1, 1, 2, True),
+            (5, 3, 2, False),
+            (3, 1, 2, False),
+            (2, 3, 3, True),
+            (0, 1, 3, False),
+            (0, 5, 2, True),
+            (1, 2, 2, False),
+            (5, 1, 2, False),
+            (0, 4, 2, True),
+            (2, 4, 2, False),
+            (1, 0, 3, True),
+            (4, 4, 2, False),
+        ),
+        (6, 4, 2, 0, 0, 3, 4, 2, 3, 4, 1, 2),
+    ),
+    (
+        22,
+        (
+            (2, 4, 2, True),
+            (0, 3, 2, True),
+            (0, 4, 2, False),
+            (2, 2, 2, False),
+            (3, 1, 2, True),
+            (0, 0, 3, True),
+            (4, 2, 2, True),
+            (4, 3, 2, False),
+            (3, 5, 2, True),
+            (3, 2, 2, False),
+            (1, 4, 2, False),
+            (1, 1, 2, True),
+        ),
+        (6, 4, 2, 2, 2, 0, 4, 0, 0, 2, 2, 0),
+    ),
+    (
+        22,
+        (
+            (0, 1, 2, True),
+            (2, 5, 3, True),
+            (2, 3, 2, True),
+            (1, 2, 3, False),
+            (4, 4, 2, True),
+            (2, 0, 2, False),
+            (0, 5, 2, True),
+            (3, 0, 2, True),
+            (0, 3, 2, False),
+            (5, 0, 2, False),
+            (0, 0, 2, True),
+            (4, 1, 3, False),
+            (2, 4, 2, True),
+        ),
+        (6, 3, 0, 0, 2, 2, 0, 4, 1, 2, 2, 2, 0),
+    ),
+    (
+        22,
+        (
+            (3, 4, 2, True),
+            (3, 2, 2, False),
+            (1, 5, 2, True),
+            (1, 1, 2, False),
+            (4, 0, 2, False),
+            (2, 3, 2, False),
+            (5, 3, 3, False),
+            (1, 0, 2, True),
+            (0, 2, 2, False),
+            (1, 3, 2, False),
+            (3, 5, 2, True),
+            (2, 1, 2, True),
+            (4, 2, 2, True),
+        ),
+        (6, 2, 1, 0, 2, 0, 1, 4, 2, 3, 3, 3, 1),
+    ),
+    (
+        22,
+        (
+            (0, 4, 2, True),
+            (4, 5, 2, True),
+            (3, 0, 2, False),
+            (2, 4, 2, False),
+            (2, 2, 2, False),
+            (5, 1, 2, False),
+            (0, 1, 3, True),
+            (1, 2, 2, False),
+            (0, 2, 2, False),
+            (1, 0, 2, True),
+            (3, 2, 2, True),
+            (5, 3, 2, False),
+        ),
+        (6, 3, 2, 4, 2, 0, 2, 0, 0, 3, 0, 2),
+    ),
+)
 
 
 def crates(rng: Random, i: int) -> Task:
     cell, gap = rng.choice([400, 500, 600]), 0.1
     x0, y0 = rng.choice([500, 1000]), rng.choice([500, 1000])
-    boxes, start, end, moves = shuffle(rng, 14, 20)
+    moves, found, end = ROOMS[(i - 1) % len(ROOMS)]
+    flip = rng.random() < 0.5  # top to bottom: the door stays in the right-hand wall
+    boxes = [
+        (x, ROOM - y - (1 if across else size), size, across) if flip else (x, y, size, across)
+        for x, y, size, across in found
+    ]
+    start = tuple(c[0] if c[3] else c[1] for c in boxes)
+    end = tuple(v if c[3] or not flip else ROOM - v - c[2] for c, v in zip(boxes, end, strict=True))
     side = ROOM * cell
 
     def box(k: int, at: int) -> Step:
@@ -932,6 +1092,7 @@ def crates(rng: Random, i: int) -> Task:
         view=around(x0, y0, x0 + side + 2 * cell, y0 + side),
         start=room + [box(k, at) for k, at in enumerate(start)],
         steps=steps,
+        mode="controls",
     )
 
 
