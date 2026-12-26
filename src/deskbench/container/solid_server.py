@@ -1,6 +1,7 @@
 """The same server as env_server, for SolidCraft: its own way to start, to be still, to be read and to be measured."""
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -149,9 +150,14 @@ def read_body(body: dict[str, Any], faces: list[dict[str, Any]]) -> list[dict[st
     ]
 
 
+def tagged(entities: list[dict[str, Any]], size: dict[str, str]) -> list[dict[str, Any]]:
+    what = ", ".join(f"{k} {v}" for k, v in size.items())
+    return [{**e, "handle": f"{e['handle']} at {what}", "at": what} for e in entities]
+
+
 def as_command(step: dict[str, Any]) -> dict[str, Any]:
-    """A step as the app wants it. A picture in it becomes a file. Places to click are for the oracle only."""
-    params = {k: v for k, v in step.items() if k not in ("cmd", "png", "spots")}
+    """A step as the app wants it. A picture in it becomes a file. Hints on where to click are for the oracle only."""
+    params = {k: v for k, v in step.items() if k not in ("cmd", "png", "spots", "group")}
     if "png" in step:
         data = base64.b64decode(step["png"])
         params["path"] = f"/tmp/scan-{hashlib.sha256(data).hexdigest()[:8]}.png"
@@ -160,12 +166,19 @@ def as_command(step: dict[str, Any]) -> dict[str, Any]:
     return {"command": step["cmd"], "params": params}
 
 
-def headless(commands: list[dict[str, Any]], start: str | None = None, save: str | None = None) -> list[Any]:
+def headless(
+    commands: list[dict[str, Any]],
+    start: str | None = None,
+    save: str | None = None,
+    sizes: dict[str, str] | None = None,
+) -> list[Any]:
     """Run commands with the app's own tool for that, in a process without a window. Returns what each one answered."""
     run = (
         [APP + "-cli", "run", "-", "--results"]
+        + ([] if save else ["--allow-errors"])  # a design with a broken feature is still read, as in the window
         + (["--in", start] if start else [])
         + (["--save", save] if save else [])
+        + [x for k, v in (sizes or {}).items() for x in ("--param", f"{k}={v}")]
     )
     r = subprocess.run(run, input=json.dumps({"commands": commands}), capture_output=True, text=True, timeout=120)
     if r.returncode:
@@ -178,32 +191,43 @@ class SolidServer(env_server.Server):
     def __init__(self) -> None:
         super().__init__()
         self.built: dict[str, str] = {}
+        self.sizes: list[dict[str, str]] = []  # what the design is also rebuilt at, on a copy
 
     def replay(self, parts: list[list[dict[str, Any]]]) -> dict[str, Any]:
         """Run commands on a new design and read it after each part, all without a window. The names are of its bodies."""
         start = self.build(parts[0])
+        states, names = self.tour(start, parts)
+        for size in self.sizes:
+            for state, there in zip(states, self.tour(start, parts, size)[0], strict=True):
+                state += tagged(there, size)
+        return {"states": states, "names": names}
 
-        def tour(reads: list[list[dict[str, Any]]]) -> list[list[Any]]:
-            """Do every part and ask these questions after each. The answers, one list per part."""
+    def tour(
+        self, start: str, parts: list[list[dict[str, Any]]], size: dict[str, str] | None = None
+    ) -> tuple[list[list[dict[str, Any]]], list[list[str]]]:
+        """Do every part and read the design after each. Twice, as reading the surfaces needs the names of the bodies."""
+
+        def ask(reads: list[list[dict[str, Any]]]) -> list[list[Any]]:
             script, at = [], []
             for part, read in zip([[], *parts[1:]], reads, strict=True):
                 script += [as_command(s) for s in part]
                 at.append((len(script), len(script) + len(read)))
                 script += read
-            answers = headless(script, start)
+            answers = headless(script, start, None, size)
             return [answers[a:b] for a, b in at]
 
-        bodies = [answer[0]["bodies"] for answer in tour([[MEASURE]] * len(parts))]
-        asks = [[{"command": "model.faces", "params": {"body": b["name"]}} for b in now] for now in bodies]
-        faces = tour(asks)
+        bodies = [answer[0]["bodies"] for answer in ask([[MEASURE]] * len(parts))]
+        faces = ask([[{"command": "model.faces", "params": {"body": b["name"]}} for b in now] for now in bodies])
         states = [
             [e for b, f in zip(now, found, strict=True) for e in read_body(b, f["faces"])]
             for now, found in zip(bodies, faces, strict=True)
         ]
-        return {"states": states, "names": [[b["name"] for b in now] for now in bodies]}
+        return states, [[b["name"] for b in now] for now in bodies]
 
     def build(self, start: list[dict[str, Any]]) -> str:
         """The start design as a file. Each is built once."""
+        self.sizes = [size for s in start if s["cmd"] == "also_at" for size in s["sizes"]]
+        start = [s for s in start if s["cmd"] != "also_at"]
         key = json.dumps(start)
         if key not in self.built:
             path = f"/tmp/start-{len(self.built) + 1}.sc"
@@ -247,6 +271,13 @@ class SolidServer(env_server.Server):
         out = []
         for body in self.e.call("document.inspect", {"timeline": False, "measure": True})["bodies"]:
             out += read_body(body, self.e.ex("model.faces", {"body": body["name"]})["faces"])
+        if self.sizes:
+            with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+                self.e.ex("file.package", {"path": f"{folder}/copy.sc"})
+                for size in self.sizes:
+                    # A design that cannot be rebuilt at this size has no part there, so nothing of it can be right.
+                    with contextlib.suppress(RuntimeError):
+                        out += tagged(self.tour(f"{folder}/copy.sc", [[]], size)[0][0], size)
         return out
 
     def flat_entities(self) -> list[dict[str, Any]]:

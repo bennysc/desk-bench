@@ -162,6 +162,13 @@ def merged(facts: list[Fact]) -> list[Fact]:
 def facts(entities: list[dict[str, Any]]) -> list[Fact]:
     """Read the app's objects. Anything we do not know is kept whole, so it can never pass unnoticed."""
     out: list[Fact] = []
+    sizes = {e["at"] for e in entities if "at" in e}
+    if sizes:  # the same part rebuilt at other sizes, see resizing.py
+        out = facts([e for e in entities if "at" not in e])
+        for size in sorted(sizes):
+            there = facts([{k: v for k, v in e.items() if k != "at"} for e in entities if e.get("at") == size])
+            out += [replace(f, note=f"{f.note} at {size}".strip()) for f in there]
+        return out
     for e in entities:
         g = e["geometry"]
         if g["type"] == "line":

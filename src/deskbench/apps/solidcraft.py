@@ -134,7 +134,21 @@ def do_hole(s: Step, look: Look) -> list[Op]:
     ]  # fmt: skip
 
 
-RECIPES: dict[str, Callable[[Step, Look], list[Op]]] = {"solid.move": do_move, "solid.hole": do_hole}
+def do_change(s: Step, look: Look) -> list[Op]:
+    """Dimensions of one feature, in the Parameters window. The step names the feature, which has not been opened before."""
+    only(s, "group", "changes")
+    out: list[Op] = [ESC, ["tool", "button:parameters.change"], ["tool", "params:view:dimensions"]]
+    out += [["tool", "dialog:Filter"], ["type", s["group"]], ["tool", f"dialog:section:{s['group']}"]]
+    for name, formula in s["changes"].items():
+        out += [["tool", f"param:{name}"], ["key", "ctrl+a"], ["type", f"{formula}\t"]]
+    return [*out, ["tool", "dialog:ok"]]
+
+
+RECIPES: dict[str, Callable[[Step, Look], list[Op]]] = {
+    "solid.move": do_move,
+    "solid.hole": do_hole,
+    "parameters.change": do_change,
+}
 
 
 def recipe(step: Step, look: Look) -> list[Op]:
@@ -192,6 +206,11 @@ def cases(cmd: str, rng: Random) -> list[list[Step]]:
             }
             out.append([block, {**hole, "diameter": rng.choice((4, 6.5, 9)), "depth": rng.randint(5, 25)}])
         return out
+    if cmd == "parameters.change":
+        plate = box("A", [0, 0, 0], [100, 60, 10], operation="new", body_name="A") | {"name": "Plate"}
+        param = {"cmd": "parameters.add", "name": "size", "expression": "80 mm"}
+        changes = {"d1": "size * 2 / 3 + 10 mm", "d2": "size", "d3": f"{rng.randint(3, 30)} mm"}
+        return [[param, plate, {"cmd": cmd, "group": "Plate", "changes": dict(rng.sample(sorted(changes.items()), 2))}]]
     ell = [
         box("A", [0, 0, 0], [30, 10, 10], operation="new", body_name="A"),
         box("A", [0, 10, 0], [10, 10, 25], operation="join", targets=["A"]),
