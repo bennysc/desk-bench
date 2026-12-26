@@ -73,7 +73,35 @@ fixing only the blur scored 0.05, because colour dominates the measure.
 Random clicking passes none of the four tasks we tried it on. Typed commands work in the standard setup and do nothing in controls
 only. The answer is nowhere in the container the app runs in.
 
+**Cheap trials through command-line agents.** `deskbench try` gives a draft task to Claude Code and Antigravity on a
+subscription, with only our mouse, keyboard and screenshots, and reports what each failure suggests. First
+use: the four harder tasks with typed commands off. Sonnet and Helium solved all four. Haiku solved three.
+So they are harder than the first twelve, and still not hard.
+
+**A reward for every step, for training only.** Each step earns the change in what the drawing is worth: work done, minus
+damage, minus clutter, with part credit for a shape that is nearly right. Undoing something gives back what it earned, and
+a new request in the middle never costs anything. Scored from the logs of 32 recorded runs, every valid pass totals 1.0,
+and a failed run with 9 of 10 shapes right gets 0.22. The benchmark itself stays pass or fail.
+
+**From one task to many.** `deskbench generate` varies where the part sits, the zoom, the screen, scaling and window, typed
+commands on or off, extra requests along the way, and how places are put into words: "60% of the way across from the
+rectangle's left edge", "halfway between the centres of these two". The benchmark stays a fixed set of tasks written one by
+one. Generated tasks are for training.
+
+**Say what, not how.** A prompt may leave out any step that has only one possible answer. A task can carry a second, really
+different solution, and the build fails if the two end in different drawings.
+
+**Work you have to zoom in for.** The oracle can change its view with Zoom Window, and a task may start with details too
+small to click or out of sight. The build proves that such a task cannot be done by mouse from the first view. Drawings
+may now contain text and dimensions, and one with about 300 shapes is checked in about 15 seconds.
+
 ### Bugs in our own harness
+- One notch of the mouse wheel zoomed twice, 2.56 times instead of 1.6, because the virtual mouse sends each notch as a
+  press and a release and the app acts on both. Every model run so far had this. No task depends on the wheel.
+- We never told models the 0.01 mm tolerance. Haiku lost the belt task by rounding to two decimals, 0.05 mm out.
+  The tolerance is now in the instructions.
+- The check for forbidden tools compared paths as text, so two good Helium runs were marked as void because of
+  forward slashes.
 - Requests in the middle of a task went out whenever anything changed, so they piled up. The third one also
   waited for a hole in a place it had already left. Sonnet did everything it was asked and was still marked
   as failed. The oracle missed it because it works through requests in order, however early they come. A
@@ -84,3 +112,7 @@ only. The answer is nowhere in the container the app runs in.
 - Runs started in the same millisecond shared a folder name and overwrote each other. Those batches were
   thrown away.
 - The default secret scanner let an OpenRouter-style key through. Custom rules now catch it.
+- The generator moved a part but left "0,0" in the prompt when it ended a sentence, so words and goal disagreed. The
+  oracle cannot notice this, because it follows the commands and never reads the prompt. A unit test caught it before any
+  task was used. A task is now rejected if an old place is still named. Reading the position back from the prompt alone
+  matched the goal on all 58 drafts of the five templates that name one.

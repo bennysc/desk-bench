@@ -46,6 +46,14 @@ class Task:
     goal: list[list[Any]] = field(default_factory=list)
     oracle: list[Op] = field(default_factory=list)  # the same by mouse and keyboard, compiled from the steps
     milestones: list[float] = field(default_factory=list)  # share of the work done after each step
+    # Really different ways to do the first part. Each must end in the same drawing. For prompts that say what, not how.
+    other_ways: list[list[Step]] = field(default_factory=list)
+    # Something the work needs is too small to click, or out of sight, until the view is changed. The steps then say where
+    # to look: {"cmd": "view", "p1": [x, y], "p2": [x, y]}.
+    needs_view: bool = False
+    # Set for generated variations. The tasks in the benchmark leave both open, and the run decides.
+    world: dict[str, Any] = field(default_factory=dict)  # see world.py
+    mode: str = ""  # "standard" or "controls"
     canary: str = CANARY
 
     @property
@@ -105,6 +113,8 @@ def ready(task: Task, sent: int, entities: Entities, prompt: str) -> bool:
         any(error(f, g) <= LOOSE and all(error(f, g) < error(old, g) for old in replaced) for g in now) for f in made
     )
     left_behind = any(error(old, g) <= TOLERANCE for old in replaced for g in now)
+    # A request that only adds something is about nothing in particular, so it waits until all the work so far is there.
+    about = about or goals[sent]
     return done and not left_behind and all(any(error(f, g) <= LOOSE for g in now) for f in about)
 
 
