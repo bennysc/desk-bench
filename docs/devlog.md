@@ -227,3 +227,9 @@ tends to give up after about a minute, and says so.
 **Where the time goes.** Mostly the model. For Sonnet, 64% of a run is waiting for the model and 14% is the app. For DeepSeek
 Flash it is 86% and 9%, and its runs take 22 minutes on average. An action takes 0.84 s in the app. On our own side, building
 was the slow part, and that has been fixed: replaying a 3D task went from 15 s to 1.8 s, and 27 drafts from over 5 minutes to 84 s.
+
+**The third language we had to switch off.** In QGIS we had already disabled Python and SQL. Sonnet looked for the Python
+console, found none, and wrote its solver as an *expression* in the field calculator: it read in every contour line, looped
+over all 88 pairs of mast and village, and worked out which lines of sight were free. It was right, in four minutes. That is
+impressive, but the task is there to see whether a model can picture hills. Expressions appear in dozens of places in the
+app, so we replaced the functions themselves in the app's own list. Plain sums, text and CASE still work.
