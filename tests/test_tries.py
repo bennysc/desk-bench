@@ -88,5 +88,7 @@ def test_other_tools_are_noticed(tmp_path):
     init = {"event": "init", "conversation_id": "me"}
     assert used("agy", init, agy("call_mcp_tool", ServerName="desk")) == []
     assert used("agy", init, agy("read_file", Path=str(AGY / "brain" / "me" / "shot.png"))) == []
+    assert used("agy", init, agy("read_file", Path=(AGY / "brain" / "me" / "shot.png").as_posix())) == []
     assert used("agy", init, agy("read_file", Path=str(AGY / "brain" / "someone-else" / "shot.png")))
+    assert used("agy", init, agy("read_file", Path=f"{AGY.as_posix()}/brain/me/../someone-else/shot.png"))
     assert used("agy", init, agy("run_command")) and not used("agy", init, agy("run_command", "ERROR"))

@@ -22,13 +22,40 @@ it, both written from the same random numbers. The goal, the milestones and the 
    - *Harness* (busy screenshots, void runs, a request held back): fix it and add a test that would have caught it.
    - *Task* (testers made the same wrong drawing, or read the prompt in a fair but different way): fix the wording.
    - *Model* (it knew what to do and did it badly): leave the task alone. This is what we want to measure.
-6. **Stop** when no failure is the harness's or the task's fault, and the difficulty is where you want it. Three rounds
-   without getting there means the idea is wrong. Drop it.
+6. **Climb the ladder** below, one tester at a time.
+7. **Stop** when no failure is the harness's or the task's fault, and the difficulty is where you want it. Three changes
+   in a row that make it no harder, or no fairer, mean the idea is wrong. Drop it and take another.
+
+## The ladder: escalate one tester at a time
+
+Start with the cheapest tester. Pay for a stronger one only when the weaker one has failed for the right reason.
+
+1. **No model:** `deskbench build` passes. The oracle proves the task can be done.
+2. **`--with cc-haiku`**, one run in each setup. Solved? The task is not hard. Make it harder and stay on this step.
+   Failed? Read the replay. Only a *model* failure moves you up.
+3. **`--with cc-sonnet`**, one run, then the same question.
+4. **`--with agy-neon`**, a strong model from another maker. Its failures show the task is not just hard for one family.
+5. **Confirm:** `--repeat 3` with every tester used so far. One run proves little.
+
+How hard is it, by the strongest tester that solves it at least twice in three runs?
+- **Starter:** Haiku does.
+- **Hard:** Sonnet or Neon does, Haiku does not.
+- **Exceptional:** none of them does, and every failure is clearly the model's.
+
+An exceptional task needs the most doubt, because "nobody can do it" is also what a broken task looks like. Before calling
+one exceptional:
+- Read every failed run to the end, and write one line on what the model got wrong.
+- Check that different runs fail in different places, or fail at the one thing the task is meant to test.
+- Check that some run got a good part of the way. If nobody gets past the start, suspect the prompt.
+- Solve it yourself from the prompt and the first screenshot alone, on paper, and check that you reach the goal's numbers.
 
 ## Changing the difficulty
 
 - **Harder, and still fair:** more steps that depend on each other, sizes that must be measured from the drawing,
   details that need zooming in, more changes along the way, more similar objects to choose from.
+- **Best kind of hard:** the model must work something out from what it sees, and a mistake early on spoils what follows.
+  Length alone is a poor kind of hard: it tests patience and costs money.
+- **Keep it affordable:** the oracle may use at most 60 of the 100 actions.
 - **Not allowed:** vague wording, trick questions, tighter tolerance than the prompt states, fewer steps than a careful
   person needs, or rules that are graded but never stated.
 - **Easier:** fewer objects, bigger differences, one change instead of three.

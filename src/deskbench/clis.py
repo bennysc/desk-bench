@@ -37,6 +37,7 @@ ones from the "desk" server. Call `start` first: it gives you the task and a scr
 - Positions are {coords}. The top-left corner is 0,0.
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
+- Sizes and positions must be right to within 0.01 mm.
 - The user may send a new message while you work. Do what it asks as well.
 - Call done when the task is finished. You have at most {steps} actions. Do not stop or ask questions before that: \
 nobody can answer."""
@@ -274,7 +275,8 @@ def other_tools(kind: str, log: Path) -> list[str]:
                 continue
             args = step["tool_info"].get("parameters") or {}
             path = str(args.get("Path", ""))
-            own = bool(mine) and path.startswith((str(AGY / "brain" / mine), str(AGY / "mcp" / "desk")))
+            real = Path(os.path.normpath(path))  # it writes slashes both ways, and ".." must not get out
+            own = bool(mine) and any(real.is_relative_to(d) for d in (AGY / "brain" / mine, AGY / "mcp" / "desk"))
             if not (args.get("ServerName") == "desk" or (step["tool_name"] in ("read_file", "view_file") and own)):
                 used.append(f"{step['tool_name']} {path}".strip())
     return used

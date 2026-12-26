@@ -27,6 +27,7 @@ SYSTEM = """You are using a CAD application through its window. You see a screen
 - Positions are {coords}. The top-left corner is 0,0.
 - You may zoom, pan, undo and correct mistakes freely. Only the final drawing is judged, and it must contain what \
 was asked for and nothing else.
+- Sizes and positions must be right to within 0.01 mm.
 - The user may send a new message while you work. Do what it asks as well.
 - Call done when the task is finished. You have at most {steps} turns."""
 NEWS = "New message from the user: "
