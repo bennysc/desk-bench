@@ -1,0 +1,7 @@
+.git
+runs
+results
+heldout
+.env
+.env.*
+.venv
