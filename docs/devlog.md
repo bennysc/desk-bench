@@ -44,6 +44,31 @@ the start of the conversation every turn. Screenshots now pile up to 12 and are 
 models also need caching switched on in the request. Cost per step fell by 30 to 65% depending on the
 model (short runs, five of them cut off when the account ran out of credit).
 
+**The first twelve tasks were too easy.** DeepSeek, GLM and Sonnet passed 36 of 36 with the command line on.
+They check that the harness works. They say nothing about which model is better.
+
+**Oracles are now compiled, not written.** A task is a short program of app commands. A table says how each
+command is done by mouse and keyboard, and the goal, milestones and oracle all come from that. All 19
+table entries match their commands on random values. The first round failed on two of them: one click landed
+under the view cube, and one selected an object partly hidden by it. Clicks now have to be clear of everything that
+floats over the drawing.
+
+**The oracle takes the test like a model does.** Same loop, same actions, same delivery of changes, same
+grader, at a tolerance of 0.000001 mm where models get 0.01. All 20 public tasks get a perfect score at two
+screen sizes, with commands on and off. The drawing is also compared after every step.
+
+**We plant mistakes to test the checks.** A value off by 0.0001 mm, two clicks swapped, a command left open, a
+change ignored, an extra circle, a wrong goal, a typed command name, a wasted step. All are caught.
+
+**Progress used to flatter.** It counted shapes that were right before the task began, so doing nothing on the
+"fix two holes" task scored 0.955. It now counts only the work asked for and starts at 0.
+
+**Two more apps tried, both without a graphics card.** MaterialCraft 0.5.0 and SolidCraft 0.73.0 both open their
+window in our container, and both give byte-identical files and pictures on repeat runs with different core
+counts. For a visual match we score how much of the gap between start and reference was closed. On one small
+material, near-misses scored 0.96 to 0.99, a colour that was clearly off 0.66, and the untouched start 0. One weakness:
+fixing only the blur scored 0.05, because colour dominates the measure.
+
 ### Bugs in our own harness
 - Line breaks inside typed text never reached the app as Enter.
 - Runs started in the same millisecond shared a folder name and overwrote each other. Those batches were
