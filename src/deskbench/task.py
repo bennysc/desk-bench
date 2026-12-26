@@ -5,6 +5,7 @@ A template writes the prompt and the app commands. Goals, milestones and the ora
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -83,7 +84,33 @@ def load(path: Path) -> Task:
     return Task(**d)
 
 
+def checksum(path: Path) -> str:
+    """Of what the file says, whatever its line endings."""
+    return hashlib.sha256(json.dumps(json.loads(path.read_text(encoding="utf-8")), sort_keys=True).encode()).hexdigest()
+
+
+def freeze(version: str, ids: list[str], root: Path = ROOT) -> Path:
+    """Writes down which tasks a version of the benchmark has. A version is never changed, only followed by the next."""
+    path = root / "bench" / f"{version}.json"
+    if path.exists():
+        raise SystemExit(f"{version} exists already. Results depend on it, so make a new version.")
+    path.parent.mkdir(exist_ok=True)
+    tasks = {i: checksum(root / "tasks" / f"{i}.json") for i in sorted(ids)}
+    path.write_text(json.dumps({"version": version, "tasks": tasks}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def frozen(version: str, root: Path = ROOT) -> list[str]:
+    tasks: dict[str, str] = json.loads((root / "bench" / f"{version}.json").read_text(encoding="utf-8"))["tasks"]
+    if changed := [i for i, was in tasks.items() if checksum(root / "tasks" / f"{i}.json") != was]:
+        raise SystemExit(f"These tasks are no longer what they were in {version}: {', '.join(changed)}")
+    return list(tasks)
+
+
 def public_tasks(only: list[str] | None = None) -> list[Task]:
+    """All of them, or those named by id, by template or by a version of the benchmark, such as v0.1."""
+    if only:
+        only = [i for o in only for i in (frozen(o) if (ROOT / "bench" / f"{o}.json").exists() else [o])]
     tasks = [load(p) for p in sorted((ROOT / "tasks").glob("*.json"))]
     if not only:
         return tasks

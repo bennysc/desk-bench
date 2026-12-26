@@ -10,7 +10,7 @@ from .env import APPS
 from .models import MODELS
 from .replay import write_replay
 from .runner import Limits, run_task
-from .task import public_tasks
+from .task import freeze, public_tasks
 from .templates import PUBLIC
 
 
@@ -29,7 +29,7 @@ def main() -> None:
     k.add_argument("--parallel", type=int, default=10)
     r = sub.add_parser("run", help="run models on tasks")
     r.add_argument("models", nargs="+", choices=sorted(MODELS))
-    r.add_argument("--tasks", nargs="+", help="task ids or template names (default: all public tasks)")
+    r.add_argument("--tasks", nargs="+", help="task ids, template names or a version like v0.1 (default: all)")
     r.add_argument("--repeat", type=int, default=1)
     r.add_argument("--parallel", type=int, default=5)
     r.add_argument("--steps", type=int, default=0, help="turns allowed; 0 is what the task says")
@@ -57,6 +57,9 @@ def main() -> None:
     t.add_argument("--repeat", type=int, default=1)
     t.add_argument("--parallel", type=int, default=4)
     t.add_argument("--steps", type=int, default=0, help="turns allowed; 0 is what the task says")
+    z = sub.add_parser("freeze", help="write down which tasks a new version of the benchmark has")
+    z.add_argument("version")
+    z.add_argument("tasks", nargs="+", help="task ids or template names")
     c = sub.add_parser("calibrate", help="find each model's coordinate system")
     c.add_argument("models", nargs="*", default=sorted(MODELS))
     c.add_argument("-n", type=int, default=6)
@@ -84,6 +87,8 @@ def main() -> None:
         from .tries import trial
 
         print(trial(a.tasks, a.testers, a.setup, a.repeat, a.parallel, a.steps))
+    elif a.cmd == "freeze":
+        print(freeze(a.version, [t.id for t in public_tasks(a.tasks)]))
     elif a.cmd == "replay":
         for path in a.runs:
             print(write_replay(path))
