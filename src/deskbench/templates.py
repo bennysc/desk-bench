@@ -820,6 +820,120 @@ def panel(rng: Random, i: int) -> Task:
     )
 
 
+Crate = tuple[int, int, int, bool]  # column, row, length in squares, lying across
+ROOM = 6
+
+
+def crate_moves(crates: list[Crate], at: tuple[int, ...]) -> tuple[bool, list[tuple[int, ...]]]:
+    """Whether the way to the door is clear, and every position one move away. A move slides one crate any distance."""
+    taken = {}
+    for k, (c, v) in enumerate(zip(crates, at, strict=True)):
+        for j in range(c[2]):
+            taken[(v + j, c[1]) if c[3] else (c[0], v + j)] = k
+    clear = all((x, crates[0][1]) not in taken for x in range(at[0] + crates[0][2], ROOM))
+    out = []
+    for k, (c, v) in enumerate(zip(crates, at, strict=True)):
+        for way in (-1, 1):
+            to = v
+            while True:
+                to += way
+                end = to if way < 0 else to + c[2] - 1
+                if not 0 <= end < ROOM or ((end, c[1]) if c[3] else (c[0], end)) in taken:
+                    break
+                out.append(at[:k] + (to,) + at[k + 1 :])
+    return clear, out
+
+
+def shuffle(rng: Random, least: int, most: int) -> tuple[list[Crate], tuple[int, ...], tuple[int, ...], int]:
+    """Crates in a room, where they start, where they stand when the first one can leave, and the fewest moves.
+
+    Every position the crates can reach is searched, so the number of moves is proven, and so is that every shortest
+    plan leaves the other crates in the same places.
+    """
+    while True:
+        row = rng.randint(1, 4)
+        crates: list[Crate] = [(rng.randint(0, 2), row, 2, True)]
+        used = {(crates[0][0], row), (crates[0][0] + 1, row)}
+        for _ in range(300):
+            if len(crates) == 12:
+                break
+            size, across = rng.choice([2, 2, 3]), rng.random() < 0.5
+            x, y = rng.randint(0, ROOM - (size if across else 1)), rng.randint(0, ROOM - (1 if across else size))
+            cells = {(x + (j if across else 0), y + (0 if across else j)) for j in range(size)}
+            if (across and y == row) or used & cells:
+                continue
+            used |= cells
+            crates.append((x, y, size, across))
+        first = tuple(c[0] if c[3] else c[1] for c in crates)
+        after: dict[tuple[int, ...], list[tuple[int, ...]]] = {}
+        done, todo = [], [first]
+        while todo and len(after) < 30000:
+            at = todo.pop()
+            if at in after:
+                continue
+            clear, after[at] = crate_moves(crates, at)
+            if clear:
+                done.append(at)
+            todo += [t for t in after[at] if t not in after]
+        if todo or not done:
+            continue
+        left = dict.fromkeys(done, 1)  # moves still needed from each position
+        ring = done
+        while ring:
+            ring = [t for at in ring for t in after[at] if left.setdefault(t, left[at] + 1) == left[at] + 1]
+            ring = list(dict.fromkeys(ring))
+        for start in rng.sample(sorted(left), len(left)):
+            if not least <= left[start] <= most:
+                continue
+            ends, ring = set(), [start]  # where shortest plans end
+            while ring:
+                ends |= {at[1:] for at in ring if left[at] == 1}
+                ring = list({t for at in ring for t in after[at] if left[t] == left[at] - 1})
+            if len(ends) == 1:
+                return crates, start, (ROOM, *ends.pop()), left[start]
+
+
+def crates(rng: Random, i: int) -> Task:
+    cell, gap = rng.choice([400, 500, 600]), 0.1
+    x0, y0 = rng.choice([500, 1000]), rng.choice([500, 1000])
+    boxes, start, end, moves = shuffle(rng, 14, 20)
+    side = ROOM * cell
+
+    def box(k: int, at: int) -> Step:
+        x, y, size, across = boxes[k]
+        x, y = (at, y) if across else (x, at)
+        w, h = (size, 1) if across else (1, size)
+        return {"cmd": "rectang", "p1": [x0 + (x + gap) * cell, y0 + (y + gap) * cell], "p2": [x0 + (x + w - gap) * cell, y0 + (y + h - gap) * cell], "id": f"c{k}"}  # fmt: skip
+
+    door = y0 + boxes[0][1] * cell
+    walls = [[0, 0, side, 0], [0, 0, 0, side], [0, side, side, side]]
+    room: list[Step] = [{"cmd": "line", "points": [[x0 + a, y0 + b], [x0 + c, y0 + d]]} for a, b, c, d in walls]
+    room += [{"cmd": "line", "points": [[x0 + side, y0], [x0 + side, door]]}] if door > y0 else []
+    room += [{"cmd": "line", "points": [[x0 + side, door + cell], [x0 + side, y0 + side]]}]
+    steps: list[Step] = []
+    for k, (a, b) in enumerate(zip(start, end, strict=True)):
+        if a != b:
+            by = (b - a) * cell
+            steps.append({"cmd": "move", "handles": [f"@c{k}"], "delta": [by, 0] if boxes[k][3] else [0, by]})
+    steps = steps[1:] + steps[:1]  # the crate that leaves moves last
+    return Task(
+        id=f"crates-{i}",
+        template="crates",
+        kind="long",
+        prompt=f"This is the plan of a store room seen from above: a room of {ROOM} by {ROOM} floor squares of {cell} mm, with one "
+        "door, the gap in its right-hand wall, and long crates that each lie over 2 or 3 squares in a row. A crate can only "
+        "slide along its own length, by whole squares. It cannot be lifted or turned, and it cannot pass through a wall or "
+        "another crate. One move is one crate slid any distance. The crate that lies in line with the door has to leave "
+        f"through it. That takes {moves} moves and cannot be done in fewer, counting its last slide through the door as one "
+        "move. Every plan of that length leaves the other crates in the same places. Update the drawing to show the room "
+        "after such a plan: every crate where it then stands, and the crate that left just outside the door, on the "
+        "first two squares beyond the wall, still in line.",
+        view=around(x0, y0, x0 + side + 2 * cell, y0 + side),
+        start=room + [box(k, at) for k, at in enumerate(start)],
+        steps=steps,
+    )
+
+
 PUBLIC: dict[str, Template] = {
     f.__name__: f
     for f in (
@@ -838,6 +952,7 @@ PUBLIC: dict[str, Template] = {
         bites,
         sideview,
         panel,
+        crates,
     )
 }
 
