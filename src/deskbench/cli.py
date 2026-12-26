@@ -38,7 +38,7 @@ def main() -> None:
         with ThreadPoolExecutor(a.parallel) as pool:
             for res in pool.map(lambda m: run_plate(m, a.out, Limits(steps=a.steps, cost_usd=a.cost)), jobs):
                 g = res.get("grade") or {}
-                print(f"{res['short']:15} {res['end']:14} pass={g.get('passed')} facts={g.get('facts')} extra={g.get('unexpected')} "
+                print(f"{res['short']:15} {res['end']:14} right={g.get('passed')} as_told={(res.get('method') or {}).get('followed')} facts={g.get('facts')} extra={g.get('unexpected')} "
                       f"steps={res['steps']} bad={res['bad_actions']} late={res['late']} ${res['cost']:.4f} {res['seconds']}s {res['run']} {res.get('error', '')[:200]}", flush=True)  # fmt: skip
 
 

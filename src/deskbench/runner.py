@@ -10,11 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import plate
+from . import method, plate
 from .actions import TOOLS, BadAction, parse
 from .env import ROOT, ContainerEnv, EnvError
 from .models import Model, ProviderError, chat
-from .runlog import RunLog
+from .runlog import RunLog, read_jsonl
 
 SYSTEM = """You are using a CAD application through its window. You see a screenshot and act with a mouse and keyboard.
 
@@ -102,6 +102,7 @@ def run_plate(
             log.env(res["steps"] + 1, state, action="final")
             log.shot(res["steps"] + 1, env.screenshot())
             res["grade"] = plate.score(state["entities"])
+            res["method"] = method.check(read_jsonl(log.path / "agent.jsonl"), read_jsonl(log.path / "env.jsonl"))
     except EnvError as ex:
         res.update(end="app_exited" if ex.app_dead else "harness_error", error=str(ex)[:1500])
     res["seconds"] = round(time.time() - t0, 1)

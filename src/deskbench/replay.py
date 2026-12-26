@@ -59,7 +59,23 @@ def write_replay(run: Path) -> Path:
             f"<h2>Step {n}: {html.escape(calls)}</h2><pre>{html.escape(said)}</pre>"
             f'<pre class="dim">{html.escape(foot)}</pre>{_changes(env.get(n))}</div></section>'
         )
-    head = {k: result.get(k) for k in ("short", "end", "steps", "cost", "grade", "error") if result.get(k) is not None}
+    head = {
+        k: result.get(k)
+        for k in (
+            "short",
+            "end",
+            "steps",
+            "cost",
+            "grade",
+            "method",
+            "model_seconds",
+            "app_seconds",
+            "tokens_in",
+            "tokens_out",
+            "error",
+        )
+        if result.get(k) is not None
+    }
     page = f"<!doctype html><meta charset=utf-8><meta name=robots content=noindex><title>{run.name}</title><style>{CSS}</style>"
     page += f"<h1>{run.name}</h1><p>{html.escape(result['prompt'])}</p><pre>{html.escape(json.dumps(head, indent=1))}</pre>{''.join(parts)}"
     (run / "replay.html").write_text(page, encoding="utf-8")

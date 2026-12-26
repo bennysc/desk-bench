@@ -21,21 +21,22 @@ KEY_FILE = Path.home() / ".config" / "deskbench" / ".env"
 class Model:
     short: str
     id: str
+    host: str  # the maker's own API, so every step of every run is served the same way
     coords: CoordSpace = "pixels"  # set from `deskbench calibrate`, never by guesswork
 
 
 MODELS = {
     m.short: m
     for m in (
-        Model("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214"),
-        Model("glm-flash", "z-ai/glm-5.3-flash"),
-        Model("helium", "google/gemini-helium"),
-        Model("neon", "google/gemini-4-neon"),
-        Model("sonnet", "anthropic/claude-sonnet-5.6"),
-        Model("opus", "anthropic/claude-opus-5.6"),
-        Model("terra", "openai/gpt-6.1-terra"),
-        Model("sol", "openai/gpt-6.2-sol"),
-        Model("astra", "openai/gpt-6.3-astra"),
+        Model("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "deepseek"),
+        Model("glm-flash", "z-ai/glm-5.3-flash", "z-ai"),
+        Model("helium", "google/gemini-helium", "google-ai-studio"),
+        Model("neon", "google/gemini-4-neon", "google-ai-studio"),
+        Model("sonnet", "anthropic/claude-sonnet-5.6", "anthropic"),
+        Model("opus", "anthropic/claude-opus-5.6", "anthropic"),
+        Model("terra", "openai/gpt-6.1-terra", "openai"),
+        Model("sol", "openai/gpt-6.2-sol", "openai"),
+        Model("astra", "openai/gpt-6.3-astra", "openai"),
     )
 }
 
@@ -72,7 +73,12 @@ def chat(
         "tools": tools,
         "max_tokens": max_tokens,
         "usage": {"include": True},
-        "provider": {"require_parameters": True, "data_collection": "deny" if private else "allow"},
+        "provider": {
+            "only": [model.host],
+            "allow_fallbacks": False,
+            "require_parameters": True,
+            "data_collection": "deny" if private else "allow",
+        },
     }
     last = ""
     for attempt in range(tries):

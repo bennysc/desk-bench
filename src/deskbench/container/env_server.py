@@ -63,7 +63,16 @@ class Server:
             e.x("mousemove", a["x"], a["y"])
             e.x("click", "--repeat", a["amount"], "--delay", 60, 4 if a["direction"] == "up" else 5)
         elif name == "type":
-            e.x("type", "--delay", "25", "--", a["text"])
+            # The app ignores the line feed xdotool sends for a newline, so press Return for each one.
+            for i, line in enumerate(a["text"].replace("\r\n", "\n").split("\n")):
+                if i:
+                    f = e.frames()
+                    e.x("key", "Return")
+                    e.settle(f, 3)
+                if line:
+                    f = e.frames()
+                    e.x("type", "--delay", "25", "--", line)
+                    e.settle(f, 3)
         elif name == "key":
             e.x("key", "--", a["keys"])
         else:

@@ -35,3 +35,5 @@ exclude = ["src/deskbench/container/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not container'"
+markers = ["container: needs Docker and the app image"]
