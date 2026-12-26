@@ -1,8 +1,8 @@
 """What a drawing looks like, whatever objects it was made from.
 
 A rectangle drawn as one polyline, as four lines, or from another corner gives the same facts. Polylines are
-split into lines and arcs, and pieces that continue each other end to end are joined. Nothing else is
-forgiven: overlapping copies stay separate, so a duplicate still counts as something extra.
+split into lines and arcs, and pieces of one line are joined. Nothing else is forgiven: ink on top of ink stays
+separate, so a duplicate still counts as something extra.
 """
 
 from __future__ import annotations
@@ -84,29 +84,51 @@ def _same(a: tuple[float, ...], b: tuple[float, ...]) -> bool:
     return math.dist(a, b) <= TOLERANCE
 
 
-def _joined(a: Fact, b: Fact) -> Fact | None:
-    """One line or arc in place of two that touch at an end and run on in the same direction."""
+def _off_line(p: tuple[float, ...], q: tuple[float, ...], m: tuple[float, ...]) -> float:
+    """How far m is from the straight line through p and q."""
+    return abs((q[0] - p[0]) * (m[1] - p[1]) - (q[1] - p[1]) * (m[0] - p[0])) / math.dist(p, q)
+
+
+def _joined(a: Fact, b: Fact) -> list[Fact] | None:
+    """Two pieces of one line or arc in their plainest form, or none if they already are.
+
+    Pieces that touch become one. Pieces that overlap in part become the whole and the part covered twice. So the same
+    ink always gives the same facts, in whatever pieces and order it was drawn, and ink on top of ink still counts.
+    """
     if a.kind != b.kind:
         return None
     if a.kind == "line":
-        ends = [(a.nums[0], a.nums[1]), (a.nums[2], a.nums[3])]
-        others = [(b.nums[0], b.nums[1]), (b.nums[2], b.nums[3])]
-        for i in range(2):
-            for j in range(2):
-                if _same(ends[i], others[j]):
-                    p, m, q = ends[1 - i], ends[i], others[1 - j]
-                    u, v = (m[0] - p[0], m[1] - p[1]), (q[0] - m[0], q[1] - m[1])
-                    size = math.hypot(*u) * math.hypot(*v)
-                    if size and u[0] * v[0] + u[1] * v[1] > 0 and abs(u[0] * v[1] - u[1] * v[0]) <= 1e-6 * size:
-                        return line(*p, *q)
+        a1, a2, b1, b2 = a.nums[:2], a.nums[2:], b.nums[:2], b.nums[2:]
+        if max(a1[0], a2[0]) < min(b1[0], b2[0]) - TOLERANCE or max(b1[0], b2[0]) < min(a1[0], a2[0]) - TOLERANCE:
+            return None
+        ends = [a1, a2, b1, b2]
+        p, q = max(((m, k) for m in ends for k in ends), key=lambda e: math.dist(*e))
+        size = math.dist(p, q)
+        if size <= TOLERANCE or any(_off_line(p, q, m) > TOLERANCE for m in ends):
+            return None
+
+        def along(m: tuple[float, ...]) -> float:
+            return ((m[0] - p[0]) * (q[0] - p[0]) + (m[1] - p[1]) * (q[1] - p[1])) / size
+
+        (a_low, a_high), (b_low, b_high) = sorted((a1, a2), key=along), sorted((b1, b2), key=along)
+        low, high = max(a_low, b_low, key=along), min(a_high, b_high, key=along)
+        shared = along(high) - along(low)
+        if shared < -TOLERANCE:  # a gap between them
+            return None
+        whole = line(*min(a_low, b_low, key=along), *max(a_high, b_high, key=along))
+        if shared <= TOLERANCE:
+            return [whole]
+        nested = (along(a_low) - along(b_low)) * (along(a_high) - along(b_high)) <= 0
+        close = abs(along(a_low) - along(b_low)) <= TOLERANCE or abs(along(a_high) - along(b_high)) <= TOLERANCE
+        return None if nested or close else [whole, line(*low, *high)]
     if a.kind == "arc" and _same(a.nums[:2], b.nums[:2]) and abs(a.nums[2] - b.nums[2]) <= TOLERANCE:
         x, y, r = a.nums[:3]
         for one, two in ((a, b), (b, a)):
             if _same(one.nums[5:7], two.nums[3:5]):
                 if _same(two.nums[5:7], one.nums[3:5]):
-                    return circle(x, y, r)
+                    return [circle(x, y, r)]
                 if _sweep(one) + _sweep(two) < 2 * math.pi:
-                    return Fact("arc", (x, y, r, *one.nums[3:5], *two.nums[5:7]))
+                    return [Fact("arc", (x, y, r, *one.nums[3:5], *two.nums[5:7]))]
     return None
 
 
@@ -116,18 +138,17 @@ def _sweep(a: Fact) -> float:
 
 
 def merged(facts: list[Fact]) -> list[Fact]:
-    out = list(facts)
-    again = True
-    while again:
-        again = False
-        for i in range(len(out)):
-            for j in range(i + 1, len(out)):
-                if f := _joined(out[i], out[j]):
-                    out = [*out[:i], *out[i + 1 : j], *out[j + 1 :], f]
-                    again = True
-                    break
-            if again:
+    out: list[Fact] = []
+    todo = sorted(facts, key=lambda f: (f.kind, f.nums, f.note), reverse=True)
+    while todo:
+        f = todo.pop()
+        for i, g in enumerate(out if f.kind in ("line", "arc") else []):
+            if (new := _joined(f, g)) is not None:
+                del out[i]
+                todo += new
                 break
+        else:
+            out.append(f)
     return sorted(out, key=lambda f: (f.kind, f.nums, f.note))
 
 
