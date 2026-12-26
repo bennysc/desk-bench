@@ -95,6 +95,11 @@ different solution, and the build fails if the two end in different drawings.
 small to click or out of sight. The build proves that such a task cannot be done by mouse from the first view. Drawings
 may now contain text and dimensions, and one with about 300 shapes is checked in about 15 seconds.
 
+**SolidCraft passes its two entry tests.** Its design can be read while a dialog is open: the only pixels that changed were
+the blinking text cursor, which blinks without us too. In two fresh windows, the same 45 clicks on a 3D part from three
+angles, some up to 3 pixels off, picked the same faces and edges. "Fit to view" did not repeat, so the camera has to be
+set to exact values.
+
 ### Bugs in our own harness
 - One notch of the mouse wheel zoomed twice, 2.56 times instead of 1.6, because the virtual mouse sends each notch as a
   press and a release and the app acts on both. Every model run so far had this. No task depends on the wheel.
