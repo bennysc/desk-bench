@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import heapq
 import math
+from itertools import groupby, islice
 from random import Random
 
 from .masts import CELL, EVERY, HIGH, WIDE, Land, Point, contours, show, spread
@@ -73,6 +74,23 @@ def ends(land: Land, p: Point, lakes: list[Point]) -> int | None:
     return near[0] if near else None
 
 
+def readable(land: Land, p: Point, lake: Point, flat: float = 400) -> bool:
+    """Whether the map shows the whole way down. Where the water runs further than `flat` without crossing a contour, it
+    follows a nearly level floor, and nobody can see from the lines where to. The lake's own last contour is no doubt."""
+    (x, y), step, levels = p, 20, list[int]()
+    while math.dist((x, y), lake) >= 120:
+        levels.append(int(land.exact(x, y) // EVERY))
+        dx = land.exact(x + 5, y) - land.exact(x - 5, y)
+        dy = land.exact(x, y + 5) - land.exact(x, y - 5)
+        steep = math.hypot(dx, dy)
+        if steep < 0.02 or len(levels) > 1500:
+            return False
+        x, y = x - step * dx / steep, y - step * dy / steep
+    last = int(land.exact(x, y) // EVERY)
+    stretches = [(level, step * (len(list(same)) - 1)) for level, same in groupby(levels)]
+    return all(long <= flat for level, long in stretches if level != last)
+
+
 def plan(rng: Random) -> tuple[Land, list[Point], list[Point], list[int]]:
     while True:
         land = valleys(rng)
@@ -96,8 +114,11 @@ def plan(rng: Random) -> tuple[Land, list[Point], list[Point], list[int]]:
         rest = [k for k in range(len(farms)) if k not in far]
         if len(far) < 7 or len(farms) < FARMS:
             continue
-        pick = far[:9] + rest
-        pick = sorted(pick[:FARMS])
+        # Only as many as needed are looked at. A farm whose way cannot be read makes room for the next one.
+        clear = (k for k in far if readable(land, farms[k], lakes[goes[k]]))
+        pick = list(islice(clear, 9))
+        pick += islice((k for k in rest if readable(land, farms[k], lakes[goes[k]])), FARMS - len(pick))
+        pick.sort()
         if len({goes[k] for k in pick}) >= 4 and len(pick) == FARMS:
             return land, lakes, [farms[k] for k in pick], [goes[k] for k in pick]
 

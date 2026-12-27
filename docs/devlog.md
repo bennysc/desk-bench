@@ -383,6 +383,21 @@ screenshot. We checked its claims about our code and counted the actions ourselv
 
 One thing we leave for v0.2: the instructions say "a CAD application" in every app, also in the maps.
 
+### Can everything the oracle knows be found in the app?
+
+The oracle knows the answer before it starts. That is only fair if a model can work it out from the request and the screen. We checked
+this in two ways.
+
+- **Every one of the 32 tasks has been solved by a model**, in the setup it is scored in, with nothing but the screen, the mouse and the
+  keyboard. Opus solved each at least once.
+- **The two contour tasks were solved from the drawn lines alone.** There the answer comes from the exact land, and a map only shows a
+  line for every 20 m. We rebuilt the land from the lines and worked out the answers again. All four frozen tasks came out right, and so did
+  20 fresh `masts` tasks.
+
+Fresh `runoff` tasks, as made for training, had a fault. In 4 of 20 the water of a farm ran along a nearly level floor, where the lines do not
+show which way it goes. A farm now only counts if its water crosses a contour at least every 400 m until the last hollow. We chose the
+400 m on those 20 tasks, and it cleared all of them. On 20 others, one farm in one task is still in doubt. The frozen tasks do not change.
+
 ## 10. Bugs in our own harness
 
 - Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up
