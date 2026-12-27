@@ -41,9 +41,9 @@ space, in work that a person might really have to do. The clicking is the easy p
 - **Only the result counts.** Any route is fine. Clicks are never compared with ours, and no result hangs on the exact pixel.
 - **No ways around it.** The app runs in a container without network. Models do write solvers wherever an app lets them:
   in LISP, in a number field, in a map filter. Where that would replace the ability we test, it is switched off in the app itself, and the prompt says nothing about it.
-- **Three setups.** *Standard* leaves the app as it is. *Controls only* switches typed commands and scripting off. *By hand* (CADCraft)
-  also refuses typed numbers and hides positions, so parts have to be picked up, turned and snapped into place. The switch is in the
-  app, never in the prompt.
+- **Switches in the app, never in the prompt.** Typed commands and scripts can be on or off. So can typed positions (in CADCraft): then no
+  number can be typed or read, and parts are picked up, turned and snapped into place. [The six apps](docs/apps.md) says what each one offers
+  and which task has what switched off.
 - **Frozen versions.** `bench/v0.1.json` holds a checksum of every task. A version never changes.
 
 ## Try it
@@ -56,6 +56,7 @@ docker build -f docker/Dockerfile --target app -t deskbench/cadcraft:app .
 
 uv run deskbench run deepseek-flash --tasks nest-1   # one task
 uv run deskbench run deepseek-flash --tasks v0.1     # all of this version
+uv run deskbench tasks                               # every task, and what can be typed in it
 uv run deskbench build --only nest                   # make a template's tasks again and prove them
 uv run pytest                                        # add -m container for the tests in the real apps
 ```

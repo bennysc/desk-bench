@@ -23,12 +23,15 @@ class Model:
     id: str
     host: str  # one fixed host per model: the maker's own API unless it trains on prompts
     coords: CoordSpace = "pixels"  # set from `deskbench calibrate`, never by guesswork
+    # The screen it works on, where the usual one is more than its API can take in. DeepSeek's shrinks every picture above
+    # about 1.7 megapixels, and then one click in five on a full HD drawing lands more than 10 px off.
+    screen: tuple[int, int] | None = None
 
 
 MODELS = {
     m.short: m
     for m in (
-        Model("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "siliconflow/fp8"),
+        Model("deepseek-flash", "deepseek/deepseek-v4.1-flash-1214", "siliconflow/fp8", screen=(1280, 720)),
         Model("glm-flash", "z-ai/glm-5.3-flash", "z-ai"),
         Model("helium", "google/gemini-helium", "google-ai-studio", "norm1000"),
         Model("neon", "google/gemini-4-neon", "google-ai-studio", "norm1000"),

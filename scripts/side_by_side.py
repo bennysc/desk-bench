@@ -1,6 +1,6 @@
 """Several runs of one task next to each other in a film, lined up by how much of the work is done.
 
-uv run --with imageio-ffmpeg --with numpy --with scipy python scripts/side_by_side.py OUT.mp4 "Oracle=RUN" "Opus 5.6=RUN" "DeepSeek Flash=RUN"
+uv run --with imageio-ffmpeg --with numpy --with scipy python scripts/side_by_side.py OUT.mp4 "Oracle=RUN" "Opus 5.6=RUN" "DeepSeek V4.1 Flash=RUN"
 
 The first run sets the milestones: how much is done after each of its commands. Between two milestones all runs play at the
 same pace, a step at a time. Whoever gets there first waits for the slowest. A run that does the work in another order
@@ -24,6 +24,9 @@ import imageio_ffmpeg  # type: ignore[import-not-found]
 from film import CAP, FPS, INK, MARK, PALE, Chip, chips, font, notes_of, places, pointer
 from PIL import Image, ImageDraw
 from popups import enlarged, opened, popups
+
+from deskbench.task import public_tasks
+from deskbench.tries import outcome
 
 DONE = 0.3  # what a run earns on the way when all the work is done; see deskbench.reward
 W, H = 1920, 1200
@@ -54,8 +57,7 @@ class Run:
             now.append(now[-1] + x / DONE)
         now += [now[-1]] * (len(steps) + 1 - len(now))
         share = [max(0.0, *now[: i + 1]) if i else 0.0 for i in range(len(now))]
-        nothing = r["grade"]["progress"] == 0 and r["end"] == "done"
-        ending = "Solved" if r["grade"]["passed"] else "Gave up" if nothing else "Wrong result" if r["end"] == "done" else "Ran out of turns"  # fmt: skip
+        ending = outcome(public_tasks([r["task"]])[0], r).capitalize()
         return Run(name, folder, steps, share, now, r["grade"]["passed"], ending, notes_of(folder, steps))
 
     def reaches(self, level: float) -> float | None:

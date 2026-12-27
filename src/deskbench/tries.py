@@ -64,6 +64,20 @@ def same_mistake(runs: list[Run]) -> list[Run]:
     return best
 
 
+OUTCOMES = ("pass", "fail", "gave up", "out of time")
+
+
+def outcome(task: Task, r: Run) -> str:
+    """How a run ended, in the one set of words used in every table, film and page. "Not run" is the fifth."""
+    if r["end"] in ("cli_timeout", "cli_error"):
+        return "out of time"  # minutes, or the longest answer the maker of the model allows
+    if r["grade"]["passed"]:
+        return "pass"
+    if r["end"] == "step_limit":
+        return "out of time"
+    return "gave up" if r["end"] == "done" and untouched(task, r) else "fail"
+
+
 def judge(task: Task, runs: list[Run]) -> tuple[str, list[str]]:
     """One word for the task as it stands, and the reasons to look further."""
     notes = []

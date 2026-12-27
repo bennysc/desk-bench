@@ -22,18 +22,26 @@ APPS = {
     "rustgis": ("deskbench/rustgis:app", "gis_server.py"),
     "qgis": ("deskbench/qgis:app", "qgis_server.py"),
 }
-# standard: the app as it is. controls: typed command names are switched off in the app itself. by-hand: so are typed
-# numbers, positions and sizes are not shown, and only the tools to draw, edit and look are on. Object snaps make it exact.
-Setup = Literal["standard", "controls", "by-hand"]
+# Two switches in the app itself, never in the prompt. Commands: whether command names, scripts and LISP can be typed.
+# Positions: whether numbers can be typed and are shown. With positions off only the tools to draw, edit and look are on, and
+# object snaps make the work exact. Each setup is one way to set the two. Tasks carry its name.
+Setup = Literal["standard", "controls", "by-hand", "commands-by-hand"]
+SETTINGS: dict[Setup, tuple[bool, bool]] = {  # commands, positions
+    "standard": (True, True),
+    "controls": (False, True),
+    "by-hand": (False, False),
+    "commands-by-hand": (True, False),
+}
 SWITCHES: dict[str, list[str]] = {
     "standard": [],
     "controls": ["-e", "CADCRAFT_CONTROLS_ONLY=1", "-e", "CONTROLS_ONLY=1"],
     "by-hand": ["-e", "CADCRAFT_CONTROLS_ONLY=1", "-e", "CADCRAFT_BY_HAND=1"],
+    "commands-by-hand": ["-e", "CADCRAFT_BY_HAND=1"],
 }
 # SolidCraft has no switch for the command search, which runs commands by name. It runs one at a time and cannot compute,
 # so it is no shortcut for tasks that need planning.
 SETUPS: dict[str, tuple[Setup, ...]] = {
-    "cadcraft": ("standard", "controls", "by-hand"),
+    "cadcraft": ("standard", "controls", "by-hand", "commands-by-hand"),
     "solidcraft": ("standard",),
     "materialcraft": ("standard",),  # it has no typed commands
     # controls: the script console and "Run Script" are off. The command line stays, since coordinates are typed there.
@@ -45,6 +53,30 @@ SETUPS: dict[str, tuple[Setup, ...]] = {
     # app reports about itself, but that is no shortcut: the goal is not in the container.
     "qgis": ("standard", "controls"),
 }
+
+
+# What can be typed in each app: names of commands, scripts in any language, and exact positions. "switch" follows SETTINGS,
+# and scripts always go with commands. QCAD's command line also takes coordinates, so names stay on there.
+TYPED: dict[str, dict[str, str]] = {
+    "cadcraft": {"commands": "switch", "scripts": "switch", "positions": "switch"},
+    "solidcraft": {"commands": "on", "scripts": "none", "positions": "on"},
+    "materialcraft": {"commands": "none", "scripts": "on", "positions": "on"},
+    "qcad": {"commands": "on", "scripts": "switch", "positions": "on"},
+    "rustgis": {"commands": "on", "scripts": "none", "positions": "on"},
+    "qgis": {"commands": "on", "scripts": "switch", "positions": "on"},
+}
+
+
+def typed(app: str, setup: Setup) -> dict[str, str]:
+    """What can be typed in an app in this setup: on, off, or none where the app has no such thing."""
+    commands, positions = SETTINGS[setup]
+    on = {"commands": commands, "scripts": commands, "positions": positions}
+    return {k: ("on" if on[k] else "off") if rule == "switch" else rule for k, rule in TYPED[app].items()}
+
+
+def setup_of(commands: bool, positions: bool) -> Setup:
+    return next(name for name, on in SETTINGS.items() if on == (commands, positions))
+
 
 # Here letters are what goes into the cells of a table, so typing them does not mean that a command was typed.
 NO_COMMAND_LINE = {"rustgis", "qgis"}

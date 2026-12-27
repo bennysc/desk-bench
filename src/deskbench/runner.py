@@ -86,11 +86,13 @@ def run_task(
     size: tuple[int, int] | None = None,
     tolerance: float | None = None,
 ) -> dict[str, Any]:
-    """The screen comes from the arguments, else from the task, else it is the usual one. The setup is the other way round."""
+    """The screen comes from the arguments, else from the task, else from the model, else it is the usual one. The setup is the other way round."""
     limits = limits or Limits()
     limits = replace(limits, steps=limits.steps or task.max_steps)
     # A task that names its setup is only fair in that one.
     setup = cast(Setup, task.mode or setup or "standard")
+    if not size and not task.world and isinstance(model, Model):
+        size = model.screen
     world = World(screen=size) if size else World.of(task.world)
     size = world.screen
     stamp = f"{datetime.now(UTC):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"

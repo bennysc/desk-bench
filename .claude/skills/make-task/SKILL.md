@@ -38,7 +38,7 @@ So each task must test **one named ability to see or to reason about space**, an
 2. **Draft:** `uv run deskbench build --only NAME --quick` takes seconds. Try the draft on a model first (step 3). Only a
    task worth keeping gets the full build, which takes minutes: `uv run deskbench build --only NAME`. A task that fails any check is thrown away, with the reason. Fix the
    template, never the check.
-3. **Try:** `uv run deskbench try NAME`, with `--setup controls` as well. It uses the command-line agents installed here,
+3. **Try:** `uv run deskbench try NAME`, with `--commands on` as well. It uses the command-line agents installed here,
    on their subscriptions, so it costs no API credit. Held-out tasks must not be tried this way: those plans may keep
    what we send.
 4. **Read `report.md`**, then open the replay of every failed run. Do not go by the verdict alone.

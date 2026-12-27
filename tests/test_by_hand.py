@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from deskbench.apps import NoRoute, module
-from deskbench.env import ROOT, ContainerEnv
+from deskbench.env import ROOT, SETTINGS, SETUPS, SWITCHES, TYPED, ContainerEnv, setup_of
 from deskbench.placing import PUBLIC as PLACING
 from deskbench.templates import PUBLIC, make
 
@@ -102,6 +102,39 @@ def test_no_number_goes_in_or_out():
             button(name)
             assert "That is off here" in said()[1]
         assert env.call("execute", command="dist", params={"p1": [0, 0], "p2": [3, 4]})
+
+
+@pytest.mark.container
+def test_commands_and_positions_are_two_switches():
+    """With commands on and positions off, a typed name starts a tool, and nothing that takes or tells a number works."""
+    m = module("cadcraft", "commands-by-hand")
+    with ContainerEnv("commands-by-hand") as env:
+        env.reset((1280, 720), 1, m.setup(m.CASE_VIEW, [BOX]), [BOX, POST])
+
+        def typed(text):
+            env.act("type", {"text": text})
+            s = env.state()["cmdline"]
+            return s["prompt"], s["history"][-1]
+
+        before = env.state()["entities"]
+        assert typed("LINE\n")[0].strip() != "Command:"
+        assert "Numbers can't be typed here" in typed("1,1\n")[1]
+        env.act("key", {"keys": "Escape"})
+        for text in ("LIST\n", "DIST\n", "(+ 1 2)\n", "SCRIPT\n"):
+            assert typed(text)[0].strip() == "Command:", text
+        assert env.state()["entities"] == before
+
+
+def test_no_switch_is_promised_that_an_app_does_not_have():
+    for app, rules in TYPED.items():
+        kinds = {(rules["commands"], rules["scripts"]) == ("switch", "switch"), rules["scripts"] == "switch"}
+        assert ("controls" in SETUPS[app] and "standard" in SETUPS[app]) == (True in kinds), app
+        assert ("by-hand" in SETUPS[app]) == (rules["positions"] == "switch"), app
+
+
+def test_each_setup_is_one_way_to_set_the_two_switches():
+    assert setup_of(False, True) == "controls" and setup_of(True, False) == "commands-by-hand"
+    assert set(SETTINGS) == set(SWITCHES) and len(set(SETTINGS.values())) == 4
 
 
 @pytest.mark.container

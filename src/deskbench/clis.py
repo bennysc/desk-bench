@@ -30,7 +30,9 @@ if TYPE_CHECKING:
 
 AGY = Path.home() / ".gemini" / "antigravity-cli"
 AGY_READS = ("brain", "mcp")
-MINUTES = 25  # a run still going after this is stopped and does not count
+MINUTES = (
+    60  # a run still going after this is stopped. It was 25 at first, which cut off runs that were getting somewhere
+)
 PROMPT = """You are using a CAD application through its window, with a mouse and keyboard. Your only tools are the \
 ones from the "desk" server. Call `start` first: it gives you the task and a screenshot.
 
@@ -68,7 +70,7 @@ CLIS = {
     for c in (
         Cli("cc-haiku", "claude-haiku-5-5", "claude"),
         Cli("cc-sonnet", "claude-sonnet-5-6", "claude"),
-        Cli("cc-sonnet-max", "claude-sonnet-5-6", "claude", effort="max", minutes=60),
+        Cli("cc-sonnet-max", "claude-sonnet-5-6", "claude", effort="max"),
         Cli("cc-opus", "claude-opus-5-6", "claude"),
         Cli("codex-terra", "gpt-6.1-terra", "codex"),
         Cli("agy-helium", "gemini-helium-medium", "agy", "norm1000"),
@@ -295,7 +297,9 @@ def other_tools(kind: str, log: Path) -> list[str]:
             path = str(args.get("Path", ""))
             real = Path(os.path.normpath(path))  # it writes slashes both ways, and ".." must not get out
             own = bool(mine) and any(real.is_relative_to(d) for d in (AGY / "brain" / mine, AGY / "mcp" / "desk"))
-            if not (args.get("ServerName") == "desk" or (step["tool_name"] in ("read_file", "view_file") and own)):
+            # it calls our server through a wrapper tool or, now and then, by the full names of our tools
+            ours = args.get("ServerName") == "desk" or step["tool_name"].startswith("mcp_desk_")
+            if not (ours or (step["tool_name"] in ("read_file", "view_file") and own)):
                 used.append(f"{step['tool_name']} {path}".strip())
     return used
 

@@ -20,4 +20,4 @@ class NoRoute(ValueError):
 
 def module(app: str, setup: str = "") -> Any:
     """Work by hand has a table of its own, since nothing exact can be typed there."""
-    return import_module(f"{__name__}.{app}" + ("_by_hand" if setup == "by-hand" else ""))
+    return import_module(f"{__name__}.{app}" + ("_by_hand" if setup.endswith("by-hand") else ""))

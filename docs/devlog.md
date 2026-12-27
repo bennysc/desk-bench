@@ -323,7 +323,66 @@ two are easier to tell apart.
 **Films show menus.** Models often look through the menus first, and in our films a menu was gone after a fifth of a
 second and half its size. Films now find whatever opens and closes again, pause for it, and show it as large as it was on the screen.
 
-## 9. Bugs in our own harness
+## 9. One set of words, one setup, one score
+
+**How a run ends.** Films, tables and pages used to say it in different words. Now there is one set: pass, fail, gave up, out of time, and
+not run. *Gave up* means the model said it was done and had changed nothing. *Out of time* is any limit: actions, minutes, or
+the longest answer the maker of the model allows. It now counts as not passed. Before, we showed such runs but did not count them.
+
+**Two switches instead of three setups.** Typed commands and typed positions can now be set on their own, so CADCraft has all four
+combinations. The new one, commands on and positions off, needed no change to the app: a typed name starts a tool, and every number is
+still refused. A command that tells positions, such as LIST, is refused as well. `deskbench tasks` lists what can be typed in each task, and [the
+six apps](apps.md) describes each app and its switches. No task of v0.1 has positions off. In 11 of its 16 types the oracle types
+distances, angles or sizes.
+
+**One setup per task.** Each task is scored in one setup only: its own, or controls only where it doesn't name one. That is now
+also the default of `deskbench run`. The oracle works under the same switches as the model and never types the name of a command.
+
+**The score** is the share of a model's runs that pass, taken for each task and then averaged over the 32 tasks. Time and actions
+stand beside it and are never mixed in.
+
+**DeepSeek misses small targets.** Its clicks often landed next to the button, so we checked whether that was our fault.
+
+- We asked for the middle of small circles in real screenshots of CADCraft. At 1920 x 1080, 21 of 96 clicks were more than 10 pixels off.
+  Sonnet got 48 of 48 within 1 pixel, and GLM Flash had all of its clicks within 4, on the same pictures through the same code. So the loop
+  doesn't lose or shift clicks.
+- Whole pixels are the right unit. Asking for 0 to 1000 instead made it clearly worse.
+- Its API shrinks every picture to about 1.7 megapixels. Full HD has 2.1. On plain drawn buttons the worst tenth of clicks was 23 to 54
+  pixels off at full HD, and 4 to 5 at 1280 x 720.
+- In real screenshots the smaller screen helps less: 12 of 94 clicks were still more than 10 pixels off. Shrinking the picture ourselves
+  doesn't help at all (22 of 95).
+- DeepSeek's own harness sends the same kind of screenshots and pixels. It mainly relies on a list of the buttons in the window, which
+  we don't give to any model. Another harness would therefore not fix the pointing.
+
+So part of it was our screen size, and most of it is the model. DeepSeek now works on a 1280 x 720 screen, where every oracle is
+proven as well. We chose this before seeing any results.
+
+It didn't raise the score: 8 of 70 runs passed at full HD and 4 of 64 on the smaller screen. Pointing is not what holds DeepSeek back.
+
+**Why Neon is slow.** It thinks very long before it acts. On `backplane-2` one answer took 20.6 minutes and 190,807 thinking tokens, about 150 a
+second, so the model isn't slow, it just thinks a lot. In the runs it solved, one such answer took about half of the time. Its command-line agent
+also hands it each screenshot as a file, so it often needs a second request to look at it, and a normal action takes about 10 seconds against
+1 to 3 for Opus. We stopped its second batch
+after 2 of 20 tasks, both failed and both counted, and ran Helium on the whole set instead.
+
+**Why do the weaker models fail?** Gemini Neon read the logs of 102 runs by DeepSeek, Helium and itself that did not pass, 28 of them screenshot by
+screenshot. We checked its claims about our code and counted the actions ourselves. The sorting into causes is its judgement.
+
+- **It found no unfair task and no wrong grade.** Opus has passed all 32 tasks at least once, and the oracle passes them all.
+- **Our clock was too short.** Command-line agents had 25 minutes. That stopped five Helium runs in the middle of their work, one of them with the
+  whole task solved and only a last check to go. All of them now have 60 minutes, and a run our old clock cut off no longer counts for or against a
+  model. That also removes 14 runs of Neon and one of Sonnet.
+- **One good Neon run was thrown out by mistake.** Our check for forbidden tools knew only one of the two ways in which its agent names our tools.
+- **DeepSeek doesn't know its way around the apps.** 38% of its actions are scrolling, dragging and hovering, against 8% for Opus. 45 of its 60
+  failed runs got nothing right, and 31 ran out of actions. More actions would not be fair to the others: Opus needs about half the limit.
+- **Helium works the apps well and fails at the thinking.** In 10 of its 21 failed runs at least half of the work was right. It breaks one rule of a
+  layout, or misses one hole in a scan, and says it is done.
+- **As a control, both got four easy tasks, twice.** Helium passed 8 of 8, half of them by hand. DeepSeek passed the four with typed
+  positions and none of the four by hand.
+
+One thing we leave for v0.2: the instructions say "a CAD application" in every app, also in the maps.
+
+## 10. Bugs in our own harness
 
 - Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up
   a thousand times better than the 0.01 mm we ask for. The same rule could also give different facts for the same ink,

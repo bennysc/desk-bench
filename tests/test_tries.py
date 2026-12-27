@@ -7,7 +7,7 @@ import pytest
 from deskbench.clis import AGY, _Server, other_tools
 from deskbench.runner import Limits, Reply
 from deskbench.task import Stage, Task
-from deskbench.tries import judge
+from deskbench.tries import OUTCOMES, judge, outcome
 
 TASK = Task("t", "t", "short", "", [[0, 0], [1, 1]], [])
 
@@ -25,6 +25,20 @@ def test_verdicts():
     assert judge(TASK, [run("x", False, a), run("y", False, a)])[0] == "unclear"
     assert judge(TASK, [run("x", False, a), run("x", False, a)])[0] == "unsolved"  # one tester repeating itself
     assert judge(TASK, [run("x", False, valid=False, end="cli_error")])[0] == "broken"
+
+
+def test_every_run_ends_in_one_of_four_words():
+    start = [("circle", 0, 0, 5)]
+    seen = [
+        outcome(TASK, run("x", True)),
+        outcome(TASK, run("x", False, [("circle", 0, 0, 7)])),
+        outcome(TASK, run("x", False, start, steps=0)),
+        outcome(TASK, run("x", False, start, end="step_limit")),
+        outcome(TASK, run("x", False, start, end="cli_timeout", valid=False)),
+    ]
+    assert set(seen) <= set(OUTCOMES)
+    assert seen[0] == "pass" and seen[1] == "fail" and seen[3] == seen[4] == "out of time"
+    assert outcome(TASK, run("x", True, end="step_limit")) == "pass"  # the work was done, it only never said so
 
 
 def test_a_request_that_never_came_is_pointed_out():
@@ -91,4 +105,5 @@ def test_other_tools_are_noticed(tmp_path):
     assert used("agy", init, agy("read_file", Path=(AGY / "brain" / "me" / "shot.png").as_posix())) == []
     assert used("agy", init, agy("read_file", Path=str(AGY / "brain" / "someone-else" / "shot.png")))
     assert used("agy", init, agy("read_file", Path=f"{AGY.as_posix()}/brain/me/../someone-else/shot.png"))
+    assert used("agy", init, agy("mcp_desk_click")) == [] and used("agy", init, agy("mcp_other_click"))
     assert used("agy", init, agy("run_command")) and not used("agy", init, agy("run_command", "ERROR"))

@@ -1,6 +1,6 @@
 """Every counted trial on a frozen version's tasks, as JSON for charts. Trials choose tasks; they are not scores.
 
-uv run python scripts/export_trials.py v0.1 OUT.json [OTHER_WORKTREE...] [--late]
+uv run python scripts/export_trials.py v0.1 OUT.json [OTHER_WORKTREE...]
 
 A trial counts for a task only if it ran on exactly that task: same start, prompt, goal and limits. Fields that were added to the
 format later, and still have their default value, make no difference. The setup is kept apart, so a task that was also
@@ -17,8 +17,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from deskbench.clis import CLIS
+from deskbench.models import MODELS
 from deskbench.task import Task, public_tasks
-from deskbench.tries import untouched
+from deskbench.tries import outcome
 
 HERE = Path(__file__).parent.parent
 
@@ -49,18 +51,19 @@ def unfinished(r: dict[str, Any], folder: Path) -> bool:
     )
 
 
-def outcome(task: Task, r: dict[str, Any]) -> str:
-    if r["end"] in ("cli_timeout", "cli_error"):
-        return "did not finish"
-    if r["grade"]["passed"]:
-        return "solved"
-    if r["end"] != "done":
-        return "ran out of turns"
-    return "gave up" if untouched(task, r) else "wrong result"  # it stopped by itself, having changed nothing
+def cut_short(r: dict[str, Any]) -> bool:
+    """Whether our clock stopped it before the limit that holds now. Then it says nothing: the model may not have been done."""
+    return r["end"] == "cli_timeout" and r["seconds"] < CLIS[r["short"]].minutes * 60
 
 
-def counted(version: str, more: list[str], late: bool = False) -> list[dict[str, Any]]:
-    """One row per counted trial, with the folder it is in. With late, also those that hit a limit unfinished: they do not count."""
+def benchmark_setup(task: Task) -> str:
+    """The one setup a task is scored in. Where the task leaves it open, typed commands are off."""
+    return task.mode or "controls"
+
+
+def counted(version: str, more: list[str]) -> list[dict[str, Any]]:
+    """One row per trial, with the folder it is in. A run that broke for technical reasons is left out. One that hit a limit is
+    in: it did not get the work done. So are only runs on the screen the model is meant to have, see models.py."""
     known: dict[str, tuple[Task, str]] = {}
     for t in public_tasks([version]):
         for setup in {t.mode, "standard"}:
@@ -76,20 +79,25 @@ def counted(version: str, more: list[str], late: bool = False) -> list[dict[str,
                 continue
             for path in (root / "runs" / f"try-{batch['when']}").glob(f"{batch['task']}_*/result.json"):
                 r = json.loads(path.read_text(encoding="utf-8"))
-                stopped = late and unfinished(r, path.parent)
+                stopped = unfinished(r, path.parent)
+                screen = MODELS[r["short"]].screen if r["short"] in MODELS else None
+                if screen and tuple(r["size"]) != screen:
+                    continue
+                if cut_short(r):
+                    continue
                 if r["run"] in seen or not (r["valid"] or stopped) or r["short"] not in batch["solved"]:
                     continue
                 seen.add(r["run"])
                 rows.append(
-                    {"task": batch["task"], "model": r["short"], "setup": batch["setup"], "outcome": outcome(known[batch["version"]][0], r),
+                    {"task": batch["task"], "model": r["short"], "setup": batch["setup"], "scored": batch["setup"] == benchmark_setup(known[batch["version"]][0]), "outcome": outcome(known[batch["version"]][0], r),
                      "steps": r["steps"], "minutes": round(r["seconds"] / 60, 1), "progress": round(r["grade"]["progress"], 2), "folder": path.parent}
                 )  # fmt: skip
     return sorted(rows, key=lambda r: (r["task"], r["model"], r["setup"]))
 
 
 def main() -> None:
-    version, out, *more = [a for a in sys.argv[1:] if a != "--late"]
-    rows = [{k: v for k, v in r.items() if k != "folder"} for r in counted(version, more, late="--late" in sys.argv)]
+    version, out, *more = sys.argv[1:]
+    rows = [{k: v for k, v in r.items() if k != "folder"} for r in counted(version, more)]
     Path(out).write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n", encoding="utf-8", newline="\n")
     print(len(rows), "runs")
 

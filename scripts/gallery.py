@@ -2,7 +2,7 @@
 
 uv run --with imageio-ffmpeg --with numpy --with scipy python scripts/gallery.py RECORDINGS TRIALS.json
 
-RECORDINGS is a folder with runs of the oracle, TRIALS.json comes from scripts/export_trials.py --late.
+RECORDINGS is a folder with runs of the oracle, TRIALS.json comes from scripts/export_trials.py.
 """
 
 from __future__ import annotations
@@ -11,15 +11,16 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
+from environments import APPS, EVERY, chosen
 from film import film
 from PIL import Image
 
 from deskbench.task import public_tasks
+from deskbench.tries import OUTCOMES
 
 HERE = Path(__file__).parent.parent
-APPS = {"cadcraft": "CADCraft", "solidcraft": "SolidCraft", "materialcraft": "MaterialCraft", "qcad": "QCAD",
-        "rustgis": "RustGIS", "qgis": "QGIS"}  # fmt: skip
 TAKES = {
     "nest": "Plan how irregular parts fit on a plate",
     "backplane": "Lay out odd shapes under several rules at once",
@@ -39,29 +40,26 @@ TAKES = {
     "estate": "Discover the one shape that splits a region evenly",
 }
 MODELS = {"cc-sonnet": "Sonnet 5.6", "cc-sonnet-max": "Sonnet 5.6 at maximum effort", "cc-opus": "Opus 5.6",
-          "agy-neon": "Gemini 4 Neon", "deepseek-flash": "DeepSeek V4.1 Flash"}  # fmt: skip
+          "agy-helium": "Gemini Helium", "agy-neon": "Gemini 4 Neon", "deepseek-flash": "DeepSeek V4.1 Flash"}  # fmt: skip
 
 
-def tried(trials: list[dict[str, str]], template: str) -> list[str]:
+def tried(trials: list[dict[str, Any]], template: str) -> list[str]:
     out = []
-    for setup in ("", "standard"):
+    for scored in (True, False):
         for short, name in MODELS.items():
-            runs = [t for t in trials if t["model"] == short and t["task"].rsplit("-", 1)[0] == template]
-            # Only the QGIS tasks were tried in both setups.
-            opened = [t for t in runs if template in ("masts", "estate") and t["setup"] == "standard"]
-            runs = opened if setup else [t for t in runs if t not in opened]
-            n = Counter(t["outcome"] for t in runs)
-            cut = n.pop("did not finish", 0)
-            if cut and not n:
-                out.append(f"- {name}: no counted run, {cut} did not finish")
+            runs = [
+                t for t in trials
+                if t["model"] == short and t["task"].rsplit("-", 1)[0] == template and t["scored"] == scored
+            ]  # fmt: skip
+            if not runs and scored:
+                out.append(f"- {name}: not run")
             elif runs:
-                lost = ", ".join(f"{k} {v}" for k, v in n.items() if k != "solved")
-                note = ", with the app's own scripting on" if setup else ""
-                out.append(
-                    f"- {name}{note}: solved {n['solved']} of {n.total()}"
-                    + (f" ({lost})" if lost else "")
-                    + (f", and {cut} more did not finish" if cut else "")
+                n = Counter(t["outcome"] for t in runs)
+                lost = ", ".join(f"{k} {n[k]}" for k in OUTCOMES if k != "pass" and n[k])
+                note = (
+                    "" if scored else ", in the other setup, with typed commands or scripts on. Not part of the score"
                 )
+                out.append(f"- {name}{note}: {n['pass']} of {len(runs)} passed" + (f" ({lost})" if lost else ""))
     return out
 
 
@@ -74,9 +72,11 @@ def main() -> None:
         "# The tasks of v0.1", "",
         "One of the two tasks of every template. The films show the oracle, a scripted run that sits the same test as a model. Every",
         "picture is a screenshot the run really made; only the pace is ours.", "",
-        "The trials ran on subscriptions or cheap models and served to choose tasks. They are not scores: there are few of them, both",
-        "tasks of a template are counted together, and a command-line agent brings its own instructions. A run that did not finish hit",
-        "our time limit or the longest answer its maker allows. It is not counted.",
+        "**What a model can use.** " + EVERY + " The oracle has the same and passes with it.",
+        "[The six apps](apps.md) says what each one offers, what is switched off and what can be varied.", "",
+        "**How a run can end.** *Pass*: the finished work is right. *Fail*: it is wrong. *Gave up*: the model said done and had changed",
+        "nothing. *Out of time*: it hit the limit of turns or minutes, or the longest answer its maker allows. *Not run*: we have not",
+        "tried it. Both tasks of a template are counted together. There are few runs, and a command-line agent brings its own instructions.",
     ]  # fmt: skip
     for template, takes in TAKES.items():
         task = tasks[template]
@@ -94,9 +94,10 @@ def main() -> None:
                 png.unlink()
         page += [
             "", f"## `{template}`: {takes[0].lower() + takes[1:]}", "",
-            f"{APPS[task.app]}. [Film of the oracle](films/{template}.mp4), {len(task.oracle)} steps.", "",
+            f"{APPS[task.app]['name']}. [Film of the oracle](films/{template}.mp4), {len(task.oracle)} steps.", "",
             "| Before | After |", "|---|---|",
             f"| ![The start of {template}](films/{template}-start.jpg) | ![The finished {template}](films/{template}-end.jpg) |", "",
+            "**Can be typed:** " + ", ".join(f"{k} {v}" for k, v in chosen([task])[0][1].items()) + ".", "",
             "> " + task.prompt.strip().replace("\n", "\n> "), "", *tried(trials, template),
         ]  # fmt: skip
     (HERE / "docs" / "tasks.md").write_text("\n".join(page) + "\n", encoding="utf-8", newline="\n")

@@ -10,7 +10,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .apps import NoRoute, module
 from .env import ROOT, SETUPS, ContainerEnv, Setup
@@ -255,8 +255,8 @@ GUI_CHECKS: list[tuple[Setup, tuple[int, int]]] = [("controls", (1920, 1080)), (
 
 def gui_checks(task: Task) -> list[tuple[Setup, tuple[int, int]]]:
     """Both screens, each with the other setup. An app that has only one gets that twice, and so does work by hand."""
-    if task.mode == "by-hand":
-        return [("by-hand", size) for _, size in GUI_CHECKS]
+    if task.mode.endswith("by-hand"):
+        return [(cast(Setup, task.mode), size) for _, size in GUI_CHECKS]
     return [(s if s in SETUPS[task.app] else SETUPS[task.app][0], size) for s, size in GUI_CHECKS]
 
 

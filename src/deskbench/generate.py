@@ -11,27 +11,26 @@ from random import Random
 from typing import Any, cast
 
 from .build import check_headless, exam, solve
-from .env import ContainerEnv, Setup
+from .env import ContainerEnv, Setup, setup_of
 from .geometry import facts
 from .task import Task, public_tasks
 from .templates import PUBLIC, make
 from .vary import interruption, place, same_job, sheet, spread, zoom
 from .world import random_world
 
-MODES: dict[str, tuple[str, ...]] = {
-    "standard": ("standard",),
-    "controls": ("controls",),
-    "both": ("standard", "controls"),
-}
+COMMANDS = {"on": (True,), "off": (False,), "both": (True, False)}
 
 
-def draft(env: ContainerEnv, template: str, seed: int, i: int, requests: int, mode: str, still: bool) -> Task:
+def draft(env: ContainerEnv, template: str, seed: int, i: int, requests: int, commands: str, still: bool) -> Task:
     """One variation. The template picks the job and its sizes; the rest is picked here."""
     rng = Random(f"vary:{seed}:{template}:{i}")
     task = make(PUBLIC[template], seed, i)
     task.id = f"{template}-s{seed}-{i:05}"
-    picked = rng.choice(MODES[mode])
-    task.mode = task.mode or picked  # some tasks are only fair in one setup
+    typed = rng.choice(COMMANDS[commands])
+    if not task.mode:  # the others are only fair in one setup
+        task.mode = setup_of(typed, True)
+    elif task.mode == "by-hand":  # a typed name only starts a tool there, so both are fair
+        task.mode = setup_of(typed, False)
     if task.app != "cadcraft":
         # Moving, zooming and extra requests are only written for flat drawings. The template's own numbers still vary.
         still, requests = True, 0
@@ -52,7 +51,15 @@ def draft(env: ContainerEnv, template: str, seed: int, i: int, requests: int, mo
 
 
 def generate(
-    names: list[str], count: int, seed: int, requests: int, mode: str, exams: str, parallel: int, still: bool, out: Path
+    names: list[str],
+    count: int,
+    seed: int,
+    requests: int,
+    commands: str,
+    exams: str,
+    parallel: int,
+    still: bool,
+    out: Path,
 ) -> int:
     """`count` tasks per template. Returns how many drafts were thrown away."""
     t0 = time.time()
@@ -68,7 +75,7 @@ def generate(
             with ContainerEnv(app=app) as env:
                 for name, i in [b for b in batch if apps[b[0]] == app]:
                     try:
-                        task = draft(env, name, seed, i, requests, mode, still)
+                        task = draft(env, name, seed, i, requests, commands, still)
                         bad, _ = check_headless(env, task)
                     except Exception as ex:
                         bad = [f"{type(ex).__name__}: {str(ex)[:160]}"]
