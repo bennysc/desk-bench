@@ -259,6 +259,19 @@ for nearly all, Sonnet failed 12 of the 32 more than half the time. (We first co
 `workshop-2`, made by the agent that wrote them, bring both to three of six.) Every app has at least two tasks that Sonnet or DeepSeek
 failed in every trial. These are trials, used to choose tasks. They are not scores.
 
+**Stronger models on the 12 hard tasks.** These runs came after the freeze and changed nothing in the set.
+
+- Opus 5.6 solved 32 of 36, and every task at least once. All four failures were giving up.
+- Sonnet at maximum effort solved 12 of 12 counted runs on seven of the tasks. At normal effort it had solved 1 of 26 on the same
+  tasks. Three more runs did not finish. In two it thought until it hit the longest answer it may give, four times in a row,
+  without a single click. One reached 60 minutes.
+- Gemini 4 Neon solved 8 of 9 counted runs, but 14 more were still open after 25 minutes, most of them on `nest`, `stack` and `mitred`.
+  We can't tell slow thinking from a stuck program.
+
+So the hard tasks are hard at normal effort, and part of what they measure is persistence. We first filed all unfinished runs with the
+broken ones and left them out without saying so, which made both models look better than they were. They are now shown, but still not
+counted.
+
 ## 8. Bugs in our own harness
 
 - Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up

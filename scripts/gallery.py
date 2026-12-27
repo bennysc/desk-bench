@@ -2,7 +2,7 @@
 
 uv run --with imageio-ffmpeg python scripts/gallery.py RECORDINGS TRIALS.json
 
-RECORDINGS is a folder with runs of the scripted solution, TRIALS.json comes from scripts/export_trials.py.
+RECORDINGS is a folder with runs of the scripted solution, TRIALS.json comes from scripts/export_trials.py --late.
 """
 
 from __future__ import annotations
@@ -50,11 +50,18 @@ def tried(trials: list[dict[str, str]], template: str) -> list[str]:
             # Only the QGIS tasks were tried in both setups.
             opened = [t for t in runs if template in ("masts", "estate") and t["setup"] == "standard"]
             runs = opened if setup else [t for t in runs if t not in opened]
-            if runs:
-                n = Counter(t["outcome"] for t in runs)
+            n = Counter(t["outcome"] for t in runs)
+            cut = n.pop("did not finish", 0)
+            if cut and not n:
+                out.append(f"- {name}: no counted run, {cut} did not finish")
+            elif runs:
                 lost = ", ".join(f"{k} {v}" for k, v in n.items() if k != "solved")
                 note = ", with the app's own scripting on" if setup else ""
-                out.append(f"- {name}{note}: solved {n['solved']} of {len(runs)}" + (f" ({lost})" if lost else ""))
+                out.append(
+                    f"- {name}{note}: solved {n['solved']} of {n.total()}"
+                    + (f" ({lost})" if lost else "")
+                    + (f", and {cut} more did not finish" if cut else "")
+                )
     return out
 
 
@@ -68,7 +75,8 @@ def main() -> None:
         "One of the two tasks of every template. The films show our scripted solution, which sits the same test as a model. Every",
         "picture is a screenshot the run really made; only the pace is ours.", "",
         "The trials ran on subscriptions or cheap models and served to choose tasks. They are not scores: there are few of them, both",
-        "tasks of a template are counted together, and a command-line agent brings its own instructions.",
+        "tasks of a template are counted together, and a command-line agent brings its own instructions. A run that did not finish hit",
+        "our time limit or the longest answer its maker allows. It is not counted.",
     ]  # fmt: skip
     for template, takes in TAKES.items():
         task = tasks[template]

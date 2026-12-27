@@ -4,7 +4,8 @@ One of the two tasks of every template. The films show our scripted solution, wh
 picture is a screenshot the run really made; only the pace is ours.
 
 The trials ran on subscriptions or cheap models and served to choose tasks. They are not scores: there are few of them, both
-tasks of a template are counted together, and a command-line agent brings its own instructions.
+tasks of a template are counted together, and a command-line agent brings its own instructions. A run that did not finish hit
+our time limit or the longest answer its maker allows. It is not counted.
 
 ## `nest`: plan how irregular parts fit on a plate
 
@@ -17,6 +18,9 @@ CADCraft. [Film of the solution](films/nest.mp4), 80 steps.
 > On the left is an offcut of steel plate. On the right are the 10 parts we want to cut from it, at full size. Arrange all the parts on the plate so that none of them overlap or stick out over its edge. They use up the whole plate, and there is only one arrangement that works. You may turn the parts, but not flip them over: the plate is painted on one side. Leave the outline of the plate where it is.
 
 - Sonnet 5.6: solved 0 of 11 (gave up 11)
+- Sonnet 5.6 at maximum effort: solved 1 of 1, and 1 more did not finish
+- Opus 5.6: solved 5 of 6 (gave up 1)
+- Gemini 4 Neon: no counted run, 4 did not finish
 - DeepSeek V4.1 Flash: solved 0 of 6 (gave up 5, wrong result 1)
 
 ## `backplane`: lay out odd shapes under several rules at once
@@ -30,6 +34,9 @@ CADCraft. [Film of the solution](films/backplane.mp4), 55 steps.
 > Place all seven electrical assemblies (C1 through C7) from the staging tray on the right onto the 7x6 backplane grid on the left (each bay is 60x60 mm, columns 0 to 6 left-to-right and rows 0 to 5 bottom-to-top). Any assembly may be rotated in 90-degree steps in the plane, but must NOT be mirror-flipped or resized. Align each assembly onto its grid bays so every outer edge stays inset 6 mm from the bay lines (every assembly is already drawn with that 6 mm inset). Leave no copies in the staging tray, and leave the enclosure, grid, fixed features, and all labels untouched. There is exactly one layout satisfying all of the following engineering rules at once: (1) No assembly may overlap another assembly, ENTRY, or either STUD (assemblies may occupy or touch BUS). (2) C5 must either occupy BUS or share a bay edge with BUS. (3) C7 must touch the top edge (at least one bay in row 5). (4) Thermal convection: no bay of C2 may sit directly above any bay of C3, and no bay of C6 may sit directly above any bay of C7 (same column with a higher row number). (5) EMI clearance: C1 and C5 must not touch (not even at a corner), and C4 and C7 must not touch (not even at a corner). (6) Wiring adjacency: C5 must share a bay edge with C7, and C6 must share a bay edge with C7. (7) Wiring channel: starting from ENTRY and stepping horizontally or vertically through empty bays (not occupied by any assembly or STUD), the reachable channel (ENTRY together with all empty bays connected to it) must touch every assembly C1 through C7 along at least one bay edge.
 
 - Sonnet 5.6: solved 3 of 12 (gave up 9)
+- Sonnet 5.6 at maximum effort: solved 2 of 2
+- Opus 5.6: solved 3 of 3
+- Gemini 4 Neon: solved 2 of 2
 - DeepSeek V4.1 Flash: solved 0 of 4 (gave up 2, wrong result 1, ran out of turns 1)
 
 ## `workshop`: lay out odd shapes under several rules at once
@@ -82,6 +89,9 @@ SolidCraft. [Film of the solution](films/stack.mp4), 48 steps.
 > The load on the pallet is only partly stacked: the grey castings are already where they belong. Put the other 8, Part A to Part H, on top of and between them, so that the finished load is one solid block, 80 mm along X, 80 mm along Y and 60 mm high, flush with the edges of the pallet. The pallet's top has its corner at 0,0,0 and runs towards plus X and plus Y. All castings are made up of 20 mm cubes. You may turn them any way you like, but they may not overlap, and there is only one arrangement that works. Do not worry about the order in which they could be lifted into place. The box around each loose casting now has its lowest corner here: Part A at 160,140,0; Part B at 280,140,0; Part C at 400,140,0; Part D at 520,140,0; Part E at 160,20,0; Part F at 280,20,0; Part G at 400,20,0; Part H at 520,20,0. Leave the grey castings and the pallet as they are.
 
 - Sonnet 5.6: solved 0 of 6 (gave up 6)
+- Sonnet 5.6 at maximum effort: solved 2 of 2
+- Opus 5.6: solved 6 of 6
+- Gemini 4 Neon: no counted run, 4 did not finish
 
 ## `machine`: work on a part from every side, from a drawing
 
@@ -120,6 +130,9 @@ MaterialCraft. [Film of the solution](films/atlas.mp4), 82 steps.
 > This graph builds a texture atlas. The gray area of the atlas is locked, and the 8 decals still have to go into the black area. They lie in the middle of their own pictures now, one on top of the other. Arrange all of them in the black area at their present size, without overlapping each other or the gray area. They fill it completely, and there is only one arrangement that works. A decal may be turned by quarter turns, but not mirrored, because there will be text on them. Every decal has its own Transformation 2D node, and its settings are all you need to change.
 
 - Sonnet 5.6: solved 0 of 6 (gave up 6)
+- Sonnet 5.6 at maximum effort: solved 2 of 2
+- Opus 5.6: solved 6 of 6
+- Gemini 4 Neon: solved 0 of 1 (wrong result 1), and 2 more did not finish
 - DeepSeek V4.1 Flash: solved 0 of 4 (gave up 2, ran out of turns 1, wrong result 1)
 
 ## `relink`: undo a chain of picture operations in the mind
@@ -133,6 +146,9 @@ MaterialCraft. [Film of the solution](films/relink.mp4), 9 steps.
 > This graph makes a black and white tile, but the wires of its main path got lost. All nodes and their settings are still right, and the stencils are still connected to their nodes. The picture Reference shows how the tile used to come out. The path was one single chain from Shape through all eight nodes in between, each used once, to the output Tile. Find out in which order they were, and connect them so that the output looks exactly like the reference. Add puts the white of its stencil on the tile, Cut makes the tile black there, and Invert swaps black and white there. Turn left and Turn right are quarter turns, Mirror swaps left and right, Flip swaps top and bottom, Shift left moves the tile by a quarter of its width and Shift up by three eighths of its height, and what leaves on one side comes back on the other. The reference is only there to compare with. We remove it before we use the graph.
 
 - Sonnet 5.6: solved 4 of 6 (gave up 2)
+- Sonnet 5.6 at maximum effort: solved 2 of 2
+- Opus 5.6: solved 3 of 3
+- Gemini 4 Neon: solved 2 of 2
 - DeepSeek V4.1 Flash: solved 0 of 4 (ran out of turns 2, gave up 2)
 
 ## `mitred`: cut parts with slanted edges from a sheet
@@ -146,6 +162,9 @@ QCAD. [Film of the solution](films/mitred.mp4), 131 steps.
 > On the left is an offcut of steel plate. On the right are the 11 parts we want to cut from it, at full size. Some have mitred corners. Arrange all the parts on the plate so that none of them overlap or stick out over its edge. They use up the whole plate, and there is only one arrangement that works. You may turn the parts, but not flip them over: the plate is painted on one side. Leave the outline of the plate where it is.
 
 - Sonnet 5.6: solved 0 of 6 (gave up 6)
+- Sonnet 5.6 at maximum effort: solved 1 of 1, and 2 more did not finish
+- Opus 5.6: solved 4 of 6 (gave up 2)
+- Gemini 4 Neon: no counted run, 4 did not finish
 - DeepSeek V4.1 Flash: solved 0 of 4 (gave up 3, wrong result 1)
 
 ## `rust`: cut parts from a sheet with bad spots
@@ -171,7 +190,7 @@ RustGIS. [Film of the solution](films/index.mp4), 40 steps.
 
 > On the left are 20 scanned map sheets, A to T. Together they make one map of 4 rows with 5 sheets each, but nobody kept the index, and many sheets went through the scanner turned by 90, 180 or 270 degrees. Roads are black and streams are blue. In the finished map every road and stream that reaches the edge of a sheet goes on in the next sheet at the same point, and at the outside of the map they just stop. Sheet A is the right way up and belongs in the top left corner. Only one arrangement works. Fill in the layer Sheet index, which is drawn on the right: give each cell the letter of the sheet that belongs there, in the field called sheet. Change nothing else.
 
-- Sonnet 5.6: solved 5 of 5
+- Sonnet 5.6: solved 5 of 5, and 1 more did not finish
 - DeepSeek V4.1 Flash: solved 0 of 4 (ran out of turns 1, wrong result 3)
 
 ## `runoff`: see from contours where the rain runs
@@ -212,5 +231,8 @@ QGIS. [Film of the solution](films/estate.mp4), 8 steps.
 > The map shows an estate of 64 square fields, with their numbers. It is to be split among 8 heirs, A to H, whose houses are marked in red. The will says that each heir gets the land around their own house: 8 fields that hang together by their sides, with no other heir's house on them. To be fair, all 8 lots must have exactly the same shape. A lot may lie turned or flipped over. Only one split works. In the layer Fields, fill in the field heir for every field with the letter of the heir who gets it. Change nothing else.
 
 - Sonnet 5.6: solved 0 of 9 (gave up 9)
+- Sonnet 5.6 at maximum effort: solved 2 of 2
+- Opus 5.6: solved 5 of 6 (gave up 1)
+- Gemini 4 Neon: solved 4 of 4
 - DeepSeek V4.1 Flash: solved 2 of 6 (wrong result 2, gave up 2)
 - Sonnet 5.6, with the app's own scripting on: solved 5 of 6 (gave up 1)

@@ -1,6 +1,6 @@
 """Every counted trial on a frozen version's tasks, as JSON for charts. Trials choose tasks; they are not scores.
 
-uv run python scripts/export_trials.py v0.1 OUT.json [OTHER_WORKTREE...]
+uv run python scripts/export_trials.py v0.1 OUT.json [OTHER_WORKTREE...] [--late]
 
 A trial counts for a task only if it ran on exactly that task: same start, prompt, goal and limits. Fields that were added to the
 format later, and still have their default value, make no difference. The setup is kept apart, so a task that was also
@@ -39,9 +39,19 @@ def versions(task: Task) -> set[str]:
     return out
 
 
+def unfinished(r: dict[str, Any], folder: Path) -> bool:
+    """Whether the model had the task and hit a limit: our time limit, or the longest answer its maker allows."""
+    log = folder / "cli.jsonl"
+    return r["end"] == "cli_timeout" or (
+        r["end"] == "cli_error"
+        and log.exists()
+        and "output token maximum" in log.read_text(encoding="utf-8", errors="replace")
+    )
+
+
 def outcome(task: Task, r: dict[str, Any]) -> str:
-    if r["end"] == "cli_timeout":
-        return "out of time"
+    if r["end"] in ("cli_timeout", "cli_error"):
+        return "did not finish"
     if r["grade"]["passed"]:
         return "solved"
     if r["end"] != "done":
@@ -50,7 +60,7 @@ def outcome(task: Task, r: dict[str, Any]) -> str:
 
 
 def counted(version: str, more: list[str], late: bool = False) -> list[dict[str, Any]]:
-    """One row per counted trial, with the folder it is in. With late, also those that our time limit stopped: they do not count."""
+    """One row per counted trial, with the folder it is in. With late, also those that hit a limit unfinished: they do not count."""
     known: dict[str, tuple[Task, str]] = {}
     for t in public_tasks([version]):
         for setup in {t.mode, "standard"}:
@@ -66,8 +76,8 @@ def counted(version: str, more: list[str], late: bool = False) -> list[dict[str,
                 continue
             for path in (root / "runs" / f"try-{batch['when']}").glob(f"{batch['task']}_*/result.json"):
                 r = json.loads(path.read_text(encoding="utf-8"))
-                timed_out = late and r["end"] == "cli_timeout"
-                if r["run"] in seen or not (r["valid"] or timed_out) or r["short"] not in batch["solved"]:
+                stopped = late and unfinished(r, path.parent)
+                if r["run"] in seen or not (r["valid"] or stopped) or r["short"] not in batch["solved"]:
                     continue
                 seen.add(r["run"])
                 rows.append(
@@ -78,8 +88,8 @@ def counted(version: str, more: list[str], late: bool = False) -> list[dict[str,
 
 
 def main() -> None:
-    version, out, *more = sys.argv[1:]
-    rows = [{k: v for k, v in r.items() if k != "folder"} for r in counted(version, more)]
+    version, out, *more = [a for a in sys.argv[1:] if a != "--late"]
+    rows = [{k: v for k, v in r.items() if k != "folder"} for r in counted(version, more, late="--late" in sys.argv)]
     Path(out).write_text("[\n" + ",\n".join(json.dumps(r) for r in rows) + "\n]\n", encoding="utf-8", newline="\n")
     print(len(rows), "runs")
 
