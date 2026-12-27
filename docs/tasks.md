@@ -25,7 +25,7 @@ CADCraft. [Film of the oracle](films/nest.mp4), 80 steps.
 - Sonnet 5.6: 0 of 11 passed (gave up 11)
 - Sonnet 5.6 at maximum effort: 1 of 2 passed (out of time 1)
 - Opus 5.6: 5 of 6 passed (gave up 1)
-- Gemini Helium: 0 of 1 passed (fail 1)
+- Gemini Helium: 0 of 2 passed (fail 2)
 - Gemini 4 Neon: not run
 - DeepSeek V4.1 Flash: 0 of 4 passed (gave up 4)
 
@@ -102,7 +102,7 @@ CADCraft. [Film of the oracle](films/approved.mp4), 29 steps.
 - Sonnet 5.6: 5 of 6 passed (fail 1)
 - Sonnet 5.6 at maximum effort: not run
 - Opus 5.6: 2 of 2 passed
-- Gemini Helium: 0 of 1 passed (fail 1)
+- Gemini Helium: 0 of 2 passed (fail 2)
 - Gemini 4 Neon: 0 of 2 passed (fail 2)
 - DeepSeek V4.1 Flash: 0 of 4 passed (gave up 2, out of time 2)
 - Sonnet 5.6, in the other setup, with typed commands or scripts on. Not part of the score: 1 of 1 passed
@@ -160,7 +160,7 @@ SolidCraft. [Film of the oracle](films/resize.mp4), 91 steps.
 - Sonnet 5.6: 6 of 6 passed
 - Sonnet 5.6 at maximum effort: not run
 - Opus 5.6: 2 of 2 passed
-- Gemini Helium: 1 of 1 passed
+- Gemini Helium: 2 of 2 passed
 - Gemini 4 Neon: not run
 - DeepSeek V4.1 Flash: 3 of 4 passed (out of time 1)
 
@@ -179,7 +179,7 @@ MaterialCraft. [Film of the oracle](films/atlas.mp4), 82 steps.
 - Sonnet 5.6: 0 of 6 passed (gave up 6)
 - Sonnet 5.6 at maximum effort: 2 of 2 passed
 - Opus 5.6: 6 of 6 passed
-- Gemini Helium: 0 of 1 passed (gave up 1)
+- Gemini Helium: 0 of 2 passed (gave up 2)
 - Gemini 4 Neon: 0 of 1 passed (fail 1)
 - DeepSeek V4.1 Flash: 0 of 4 passed (fail 1, gave up 3)
 
@@ -198,7 +198,7 @@ MaterialCraft. [Film of the oracle](films/relink.mp4), 9 steps.
 - Sonnet 5.6: 4 of 6 passed (gave up 2)
 - Sonnet 5.6 at maximum effort: 2 of 2 passed
 - Opus 5.6: 4 of 4 passed
-- Gemini Helium: 0 of 1 passed (fail 1)
+- Gemini Helium: 0 of 2 passed (fail 2)
 - Gemini 4 Neon: 2 of 2 passed
 - DeepSeek V4.1 Flash: 0 of 4 passed (gave up 1, out of time 3)
 

@@ -371,11 +371,12 @@ screenshot. We checked its claims about our code and counted the actions ourselv
 - **It found no unfair task and no wrong grade.** Opus has passed all 32 tasks at least once, and the oracle passes them all.
 - **Our clock was too short.** Command-line agents had 25 minutes. That stopped five Helium runs in the middle of their work, one of them with the
   whole task solved and only a last check to go. All of them now have 60 minutes, and a run our old clock cut off no longer counts for or against a
-  model. That also removes 14 runs of Neon and one of Sonnet.
+  model. That also removes 14 runs of Neon and one of Sonnet. We repeated Helium's five: one passed and four failed, none of them on the
+  clock. Helium ends at 7 of 32.
 - **One good Neon run was thrown out by mistake.** Our check for forbidden tools knew only one of the two ways in which its agent names our tools.
 - **DeepSeek doesn't know its way around the apps.** 38% of its actions are scrolling, dragging and hovering, against 8% for Opus. 45 of its 60
   failed runs got nothing right, and 31 ran out of actions. More actions would not be fair to the others: Opus needs about half the limit.
-- **Helium works the apps well and fails at the thinking.** In 10 of its 21 failed runs at least half of the work was right. It breaks one rule of a
+- **Helium works the apps well and fails at the thinking.** In 12 of its 25 failed runs at least half of the work was right. It breaks one rule of a
   layout, or misses one hole in a scan, and says it is done.
 - **As a control, both got four easy tasks, twice.** Helium passed 8 of 8, half of them by hand. DeepSeek passed the four with typed
   positions and none of the four by hand.
