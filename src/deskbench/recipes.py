@@ -15,10 +15,15 @@ EXACT = 1e-6  # mm. Both routes run the same engine on the same typed values, so
 
 
 def check_case(
-    env: ContainerEnv, start: list[dict[str, Any]], step: dict[str, Any], sabotage: Any = None, app: str = "cadcraft"
+    env: ContainerEnv,
+    start: list[dict[str, Any]],
+    step: dict[str, Any],
+    sabotage: Any = None,
+    app: str = "cadcraft",
+    setup: str = "",
 ) -> list[str]:
     """Do one command by mouse in the open app and by command with no window, and compare."""
-    m = module(app)
+    m = module(app, setup)
     undo_arrays = [{"cmd": "explode", "handles": ["@made"]}] if step.get("associative") else []
     made = env.replay([start, [{**step, "id": "made"} if undo_arrays else step], undo_arrays])
     look = m.Look(made["states"][0], made["names"][0], m.CASE_VIEW)
@@ -51,8 +56,8 @@ def check_all(
 ) -> int:
     """Every recipe with fresh random values each round. Returns the number of failures."""
 
-    m = module(app)
     setup = setup if setup in SETUPS[app] else SETUPS[app][0]
+    m = module(app, setup)
 
     def one(cmd: str) -> tuple[str, int, list[str]]:
         bad, n = [], 0
@@ -62,7 +67,7 @@ def check_all(
                 for i, (*start, step) in enumerate(m.cases(cmd, Random(f"{cmd}:{k}"))):
                     n += 1
                     try:
-                        found = check_case(env, start, step, app=app)
+                        found = check_case(env, start, step, app=app, setup=setup)
                     except Exception as ex:
                         found = [repr(ex)[:300]]
                     bad += [f"round {k} case {i}: {b}\n        {step}" for b in found]

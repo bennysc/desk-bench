@@ -11,7 +11,7 @@ ARG CADCRAFT_REPO=https://github.com/storytold/cadcraft
 ARG CADCRAFT_REV=541382b6cf770fe28994e86f5edaa30f9251b9b3
 WORKDIR /src
 RUN git init -q . && git remote add origin ${CADCRAFT_REPO} && git fetch -q --depth 1 origin ${CADCRAFT_REV} && git checkout -q FETCH_HEAD
-# Our only changes to the app. Off unless CADCRAFT_CONTROLS_ONLY=1.
+# Our only changes to the app. Off unless CADCRAFT_CONTROLS_ONLY=1 or CADCRAFT_BY_HAND=1.
 COPY docker/patches /patches
 RUN git apply --verbose /patches/*.patch
 # Debug profile, as in the original slice. Debug info is off only to make the build faster and smaller.

@@ -1,8 +1,8 @@
-"""The page docs/tasks.md: the first task of every template with pictures, a film of our scripted solution, and all trials.
+"""The page docs/tasks.md: the first task of every template with pictures, a film of the oracle, and all trials.
 
-uv run --with imageio-ffmpeg python scripts/gallery.py RECORDINGS TRIALS.json
+uv run --with imageio-ffmpeg --with numpy --with scipy python scripts/gallery.py RECORDINGS TRIALS.json
 
-RECORDINGS is a folder with runs of the scripted solution, TRIALS.json comes from scripts/export_trials.py --late.
+RECORDINGS is a folder with runs of the oracle, TRIALS.json comes from scripts/export_trials.py --late.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def main() -> None:
     tasks = {t.template: t for t in public_tasks(["v0.1"]) if t.id.endswith("-1")}
     page = [
         "# The tasks of v0.1", "",
-        "One of the two tasks of every template. The films show our scripted solution, which sits the same test as a model. Every",
+        "One of the two tasks of every template. The films show the oracle, a scripted run that sits the same test as a model. Every",
         "picture is a screenshot the run really made; only the pace is ours.", "",
         "The trials ran on subscriptions or cheap models and served to choose tasks. They are not scores: there are few of them, both",
         "tasks of a template are counted together, and a command-line agent brings its own instructions. A run that did not finish hit",
@@ -94,7 +94,7 @@ def main() -> None:
                 png.unlink()
         page += [
             "", f"## `{template}`: {takes[0].lower() + takes[1:]}", "",
-            f"{APPS[task.app]}. [Film of the solution](films/{template}.mp4), {len(task.oracle)} steps.", "",
+            f"{APPS[task.app]}. [Film of the oracle](films/{template}.mp4), {len(task.oracle)} steps.", "",
             "| Before | After |", "|---|---|",
             f"| ![The start of {template}](films/{template}-start.jpg) | ![The finished {template}](films/{template}-end.jpg) |", "",
             "> " + task.prompt.strip().replace("\n", "\n> "), "", *tried(trials, template),

@@ -53,7 +53,7 @@ the start of the conversation every turn. Screenshots now pile up to 12 and are 
 models also need caching switched on in the request. Cost per step fell by 30 to 65% depending on the
 model (short runs, five of them cut off when the account ran out of credit).
 
-## 2. A solution that sits the test
+## 2. An oracle that sits the test
 
 **The first twelve tasks were too easy.** DeepSeek, GLM and Sonnet passed 36 of 36 with the command line on.
 They check that the harness works. They say nothing about which model is better.
@@ -272,7 +272,58 @@ So the hard tasks are hard at normal effort, and part of what they measure is pe
 broken ones and left them out without saying so, which made both models look better than they were. They are now shown, but still not
 counted.
 
-## 8. Bugs in our own harness
+## 8. Work by hand
+
+**Why.** In most CAD tasks a model can read every coordinate and type every distance. That tests planning and arithmetic, and
+little of what a person does with a mouse. So CADCraft now has a third setup, *by hand*. Typed numbers are refused, and
+positions and sizes appear nowhere: not in the status bar, the properties panel, the history or a tooltip. Only the tools to
+draw, edit and look are on. Snapping to corners and centres works as always, and so does the right-angle lock, so exact work stays possible.
+As before, this is a switch in the app, and the prompt says nothing about it.
+
+**A second table, the same program.** The program still says `move` by -170, -40. The table for work by hand turns that into
+picking up a corner and clicking the corner it belongs on. A step that would need any other place has no route, and such a task cannot
+be made. All 63 checks of the table give exactly what the commands give. `nest_by_hand` has the very puzzles of
+`nest`, with the same goal, so typing and clicking can be compared directly. Its oracle needs 83 clicks and keys and no number.
+
+**Two tasks where the plan is easy.** In `panes` six panes of glass lie at odd angles and have to fill the openings of a
+window. In `brackets` four plates with three holes each go over their bolts. Where each part belongs is plain to see. Turning and
+placing it is the work.
+
+**So far it is not harder for these models.** Three trials each, on one task of each type:
+
+| | Sonnet 5.6 | Opus 5.6 |
+|---|---|---|
+| `panes-1` | 3 of 3, about 2 min | 3 of 3, about 3.5 min |
+| `brackets-1` | 3 of 3, about 2 min | 3 of 3, about 2 min |
+| `nest-by-hand-1` | 0 of 3 | 2 of 3, about 14 min |
+
+For comparison, Sonnet solved none of its trials on the same puzzle with typed distances, and Opus solved three of three. All four failures by hand
+were the model giving up on the arrangement without placing a single part. Every run that moved parts ended exactly right. Both models
+use the Align tool in the easy tasks: two corners of the part onto two corners of the opening, which moves and turns it at once. That is what
+a skilled person would do, and it takes fewer steps than our oracle, which turns first and then moves.
+
+So the hard part of `nest` is finding the arrangement, not the numbers. Working by hand is a second way to do a task and may still be
+worth training on, but it does not make a benchmark task hard. To get there, a task has to need judgement by eye that no snap
+can replace.
+
+**What the build caught.**
+
+- While a command runs, the command line grows from one line to three and lies over parts of the drawing. Our map of safe
+  places did not know, and a click meant for a corner opened the history. This only showed on the smaller screen.
+- One pane ended 0.05 mm off. Its edge lay on a bar of the frame, turned by the smallest rounding error, and the app found a
+  "crossing" of the two somewhere along them and snapped to that. A model could have run into the same, so this setup starts with only
+  corner and centre snaps on.
+
+**Is something leaking?** In the film of `stack` Opus places the parts in the same order as our oracle, which looks as if it had seen the
+answer. It had not. The parts are called A to H, and both go down the list. In one of its six solved runs it placed H before G. The distances have to
+match, because only one arrangement fits, but it often reaches the same turn with other angles than ours. It thinks for 3 to 12 minutes before
+the first move, and it has no files, no web and no network. The next version of the oracle will build from the bottom up, so that the
+two are easier to tell apart.
+
+**Films show menus.** Models often look through the menus first, and in our films a menu was gone after a fifth of a
+second and half its size. Films now find whatever opens and closes again, pause for it, and show it as large as it was on the screen.
+
+## 9. Bugs in our own harness
 
 - Sonnet solved the jigsaw and was marked wrong. Two pieces that form one straight edge were only joined if they lined up
   a thousand times better than the 0.01 mm we ask for. The same rule could also give different facts for the same ink,

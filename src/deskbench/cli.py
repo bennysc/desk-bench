@@ -25,6 +25,7 @@ def main() -> None:
     b.add_argument("--quick", action="store_true", help="drafts: seconds, but nothing is proven in the real app")
     k = sub.add_parser("recipes", help="check every command-to-mouse recipe against its command")
     k.add_argument("--app", choices=sorted(APPS), default="cadcraft")
+    k.add_argument("--setup", choices=["controls", "by-hand"], default="controls", help="by hand has its own table")
     k.add_argument("--rounds", type=int, default=2)
     k.add_argument("--parallel", type=int, default=10)
     r = sub.add_parser("run", help="run models on tasks")
@@ -77,7 +78,7 @@ def main() -> None:
     elif a.cmd == "recipes":
         from .recipes import check_all
 
-        raise SystemExit(check_all(a.rounds, a.parallel, app=a.app))
+        raise SystemExit(check_all(a.rounds, a.parallel, a.setup, app=a.app))
     elif a.cmd == "generate":
         from .generate import generate
 

@@ -22,12 +22,18 @@ APPS = {
     "rustgis": ("deskbench/rustgis:app", "gis_server.py"),
     "qgis": ("deskbench/qgis:app", "qgis_server.py"),
 }
-# standard: the app as it is. controls: typed command names are switched off in the app itself.
-Setup = Literal["standard", "controls"]
+# standard: the app as it is. controls: typed command names are switched off in the app itself. by-hand: so are typed
+# numbers, positions and sizes are not shown, and only the tools to draw, edit and look are on. Object snaps make it exact.
+Setup = Literal["standard", "controls", "by-hand"]
+SWITCHES: dict[str, list[str]] = {
+    "standard": [],
+    "controls": ["-e", "CADCRAFT_CONTROLS_ONLY=1", "-e", "CONTROLS_ONLY=1"],
+    "by-hand": ["-e", "CADCRAFT_CONTROLS_ONLY=1", "-e", "CADCRAFT_BY_HAND=1"],
+}
 # SolidCraft has no switch for the command search, which runs commands by name. It runs one at a time and cannot compute,
 # so it is no shortcut for tasks that need planning.
 SETUPS: dict[str, tuple[Setup, ...]] = {
-    "cadcraft": ("standard", "controls"),
+    "cadcraft": ("standard", "controls", "by-hand"),
     "solidcraft": ("standard",),
     "materialcraft": ("standard",),  # it has no typed commands
     # controls: the script console and "Run Script" are off. The command line stays, since coordinates are typed there.
@@ -70,7 +76,7 @@ class ContainerEnv:
             # LISP typed into the app can write files. So nothing but /tmp can be written, and the app is not root.
             + ["--read-only", "--tmpfs", "/tmp:exec,size=2g,mode=1777", "--user", "1000:1000", "-e", "HOME=/tmp"]
             + ["-v", f"{ROOT / 'slice'}:/bench:ro", "-v", f"{container_dir}:/server:ro"]
-            + (["-e", "CADCRAFT_CONTROLS_ONLY=1", "-e", "CONTROLS_ONLY=1"] if setup == "controls" else [])
+            + SWITCHES[setup]
             + ["-e", "PYTHONPATH=/bench", "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/tmp"]
             + [image, "python3", f"/server/{server}"],
             stdin=subprocess.PIPE,

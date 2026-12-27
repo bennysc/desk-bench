@@ -181,7 +181,7 @@ class MaterialServer(SolidServer):
         }
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
-        """Where a control is on screen, by its label. For our own tests and scripted solutions only."""
+        """Where a control is on screen, by its label. For our own tests and the oracle only."""
         for w in self.e.call("ui.inspect", {"query": label})["widgets"]:
             if w.get("label") == label and w.get("rect") and w.get("clickable"):
                 x, y, wide, high = w["rect"]
@@ -192,7 +192,7 @@ class MaterialServer(SolidServer):
         return sorted({w["label"] for w in self.e.call("ui.inspect")["widgets"] if w.get("label")})
 
     def spot(self, **where: Any) -> list[int]:
-        """Where a node, one of its plugs, or a number of the selected Transformation is on screen. For scripted solutions
+        """Where a node, one of its plugs, or a number of the selected Transformation is on screen. For the oracle
         only."""
         u = self.e.look()
         if "field" in where:

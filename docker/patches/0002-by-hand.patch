@@ -1,0 +1,337 @@
+diff --git a/crates/ui-egui/src/by_hand.rs b/crates/ui-egui/src/by_hand.rs
+new file mode 100644
+index 0000000..3118152
+--- /dev/null
++++ b/crates/ui-egui/src/by_hand.rs
+@@ -0,0 +1,104 @@
++//! `CADCRAFT_BY_HAND=1`: work is done by pointing. Numbers can't be typed, positions and sizes
++//! aren't shown, and only the tools for drawing, editing and looking are on. Object snaps, ortho
++//! and tracking work as always, so exact work stays possible. The control channel isn't affected.
++
++use std::cell::Cell;
++
++use crate::CadApp;
++
++thread_local! {
++    static CONTROL: Cell<bool> = const { Cell::new(false) };
++}
++
++/// Whether the by-hand setup is on.
++pub(crate) fn on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var("CADCRAFT_BY_HAND").is_ok_and(|v| v == "1"))
++}
++
++/// Run a control request, which may do everything.
++pub(crate) fn control<R>(f: impl FnOnce() -> R) -> R {
++    let before = CONTROL.replace(true);
++    let r = f();
++    CONTROL.set(before);
++    r
++}
++
++/// Tools that take no typed value and tell no position. `zoom` stands for `zoom.window` and so on.
++const TOOLS: &[&str] = &[
++    // draw
++    "line", "pline", "circle", "rectang", "arc", "spline", "xline", "ray", "ellipse", "polygon", "point", "donut", "region",
++    // edit
++    "move", "copy", "rotate", "scale", "mirror", "align", "stretch", "trim", "extend", "fillet", "chamfer", "explode", "break",
++    "breakatpoint", "join", "erase", "offset", "pedit", "reverse", "matchprop", "draworder", "oops", "u", "undo", "redo", "mredo",
++    "cutclip", "copyclip", "copybase", "cutbase", "pasteclip", "pasteorig", "group", "ungroup",
++    // look and select
++    "zoom", "pan", "regen", "regenall", "redraw", "selectall", "ai_deselect", "select", "selectsimilar", "hideobjects",
++    "isolateobjects", "unisolateobjects", "document",
++    // layers and looks
++    "layer", "laymcur", "laymch", "laycur", "layerp", "layiso", "layuniso", "layfrz", "layoff", "laylck", "layulk", "layon",
++    "laythw", "color", "linetype", "lweight",
++    // drafting aids
++    "ortho", "polar", "otrack", "osnap", "snap", "grid", "lwdisplay", "transparencydisplay", "annovisible", "selectioncycling",
++];
++
++const WINDOW: &[&str] = &[
++    "ui.noop", "ui.toggle.history", "ui.cmdline.lines", "ui.cmdline.clear", "ui.hidepalettes", "ui.resetpalettes", "ui.dock",
++    "ui.dock.reset", "ui.panel.properties", "ui.panel.layers", "ui.dialog.layers", "ui.dialog.close", "ui.dialog.about",
++    "ui.toggle.toolsets", "ui.toggle.toolbar", "ui.toggle.filetabs", "ui.toggle.statusbar", "ui.toggle.cmdline",
++    "ui.toggle.viewcube", "ui.toggle.menubar", "ui.toggle.systemcursor", "ui.theme.light", "ui.theme.dark", "ui.theme.system",
++];
++
++fn allowed(id: &str) -> bool {
++    let id = id.trim_start_matches(['_', '.', '\'']).to_ascii_lowercase();
++    if id.starts_with("ui.") {
++        return WINDOW.contains(&id.as_str());
++    }
++    let id = cadcraft_engine::cmd::resolve_alias(&id);
++    TOOLS.contains(&id.split('.').next().unwrap_or(""))
++}
++
++/// Refuse a command that a person started and that is off here, and say so.
++pub(crate) fn refuses(app: &mut CadApp, id: &str) -> bool {
++    let refuse = on() && !CONTROL.get() && !allowed(id);
++    if refuse {
++        app.session.echo("That is off here. Work with the drawing, editing and view tools.");
++    }
++    refuse
++}
++
++/// Refuse typed text with a value in it at a prompt, and say so. Options, such as `C` or `2P`, and
++/// names of snaps can still be typed.
++pub(crate) fn refuses_text(app: &mut CadApp, text: &str) -> bool {
++    let t = text.trim();
++    if !on() || CONTROL.get() || t.is_empty() || !t.contains(|c: char| c.is_numeric() || "@#<=(!{$".contains(c)) {
++        return false;
++    }
++    let option = app.session.current_prompt().is_some_and(|p| p.keywords.iter().any(|k| k.eq_ignore_ascii_case(t)));
++    if option || t.eq_ignore_ascii_case("m2p") {
++        return false;
++    }
++    app.session.echo("Numbers can't be typed here. Point in the drawing; object snaps make it exact.");
++    true
++}
++
++/// Text on its way to the screen, with every number left out.
++pub(crate) fn mask(text: &str) -> std::borrow::Cow<'_, str> {
++    if !on() || !text.contains(|c: char| c.is_numeric()) {
++        return text.into();
++    }
++    let mut out = String::with_capacity(text.len());
++    let mut inside = false;
++    for c in text.chars() {
++        if c.is_numeric() {
++            if !inside {
++                out.push('–');
++            }
++            inside = true;
++        } else if !(inside && matches!(c, '.' | '\'' | '"' | '/')) {
++            inside = false;
++            out.push(c);
++        }
++    }
++    out.into()
++}
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index eb3dd37..831b1ca 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -737,8 +737,10 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>,
+             }
+             let now = ui.input(|i| i.time);
+             let world = app.canvas.xf.map(|xf| xf.to_world(hp));
+-            hover_details::update(app, now, hp, world);
+-            hover_details::draw(app, ui, painter, hp, now);
++            if !crate::by_hand::on() {
++                hover_details::update(app, now, hp, world);
++                hover_details::draw(app, ui, painter, hp, now);
++            }
+         } else {
+             hover_details::clear(app);
+         }
+@@ -747,6 +749,7 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>,
+     }
+     if inside
+         && app.session.settings.dynmode
++        && !crate::by_hand::on()
+         && let Some(hp) = hover_pos
+     {
+         // A stretched grip shows its dimensions instead of the pointer boxes; a prompt asking for
+diff --git a/crates/ui-egui/src/canvas/cursor.rs b/crates/ui-egui/src/canvas/cursor.rs
+index 77d83bc..9c3b4f3 100644
+--- a/crates/ui-egui/src/canvas/cursor.rs
++++ b/crates/ui-egui/src/canvas/cursor.rs
+@@ -115,7 +115,9 @@ pub(super) fn draw_tracking(
+         };
+         p.extend(Shape::dotted_line(&pts, t.snap, 6.0, 1.0));
+         let (distance, angle) = (cadcraft_engine::units::format_distance(path.from.dist(tr.point), 2, 4), tooltip_angle(path.from, tr.point, ucs));
+-        tips.push(if path.name == "Polar" {
++        tips.push(if crate::by_hand::on() {
++            crate::i18n::t(path.name).to_string()
++        } else if path.name == "Polar" {
+             crate::tf!("Polar: {distance} < {angle}°", distance = distance, angle = angle)
+         } else {
+             crate::tf!("{name}: {distance} < {angle}°", name = crate::i18n::t(path.name), distance = distance, angle = angle)
+diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+index 3a62242..da23293 100644
+--- a/crates/ui-egui/src/chrome.rs
++++ b/crates/ui-egui/src/chrome.rs
+@@ -604,7 +604,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
+         let size = 20.0;
+         let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
+         // Coordinates, in the current UCS.
+-        let coord = app.canvas.cursor.map(|c| {
++        let coord = app.canvas.cursor.filter(|_| !crate::by_hand::on()).map(|c| {
+             let c = app.session.ucs_point(c);
+             let (lu, lp) = app.session.doc().map(|d| (d.header.i64("LUNITS", 2), d.header.i64("LUPREC", 4))).unwrap_or((2, 4));
+             format!(
+diff --git a/crates/ui-egui/src/cmdline.rs b/crates/ui-egui/src/cmdline.rs
+index 0d52d17..ad07ded 100644
+--- a/crates/ui-egui/src/cmdline.rs
++++ b/crates/ui-egui/src/cmdline.rs
+@@ -81,7 +81,7 @@ pub fn dyn_frame(app: &CadApp) -> Option<crate::dyninput::Frame> {
+ /// click, as with the pointer boxes.
+ pub fn entry_frame(app: &CadApp) -> Option<crate::dyninput::Frame> {
+     let st = &app.session.settings;
+-    if !st.dynmode || app.session.pending_window.is_some() {
++    if !st.dynmode || crate::by_hand::on() || app.session.pending_window.is_some() {
+         return None;
+     }
+     let p = app.session.current_prompt().filter(cadcraft_engine::pointmod::accepts)?;
+@@ -92,7 +92,7 @@ pub fn entry_frame(app: &CadApp) -> Option<crate::dyninput::Frame> {
+ /// Whether the prompt on screen shows Dynamic Input's scale factor box
+ /// ([`cadcraft_engine::Prompt::factor`]): Dynamic Input on, no pending selection window.
+ pub fn factor_box(app: &CadApp) -> bool {
+-    app.session.settings.dynmode && app.session.pending_window.is_none() && app.session.current_prompt().is_some_and(|p| p.factor)
++    app.session.settings.dynmode && !crate::by_hand::on() && app.session.pending_window.is_none() && app.session.current_prompt().is_some_and(|p| p.factor)
+ }
+ 
+ /// The factor typed in the scale factor box: the command line's `text` read as SCALE reads a
+@@ -817,13 +817,22 @@ fn names_a_command(app: &CadApp, text: &str) -> bool {
+ pub(crate) fn refused(app: &mut CadApp, text: &str) -> bool {
+     let refuse = controls_only() && names_a_command(app, text);
+     if refuse {
+-        app.session.echo("Typed commands are off. Use the toolbars and menus; values can still be typed.");
++        app.session.echo(if crate::by_hand::on() {
++            "Typed commands are off. Use the toolbars and menus."
++        } else {
++            "Typed commands are off. Use the toolbars and menus; values can still be typed."
++        });
+     }
+     refuse
+ }
+ 
+ pub fn submit(app: &mut CadApp) {
+     app.cmd.preedit.clear();
++    let typed = app.cmd.buffer.clone();
++    if crate::by_hand::refuses_text(app, &typed) {
++        app.cmd.clear_entry();
++        return;
++    }
+     // Grip dimensional input: the typed lengths and angles place the grip.
+     if crate::grip_dyn::submit(app) {
+         return;
+@@ -917,6 +926,7 @@ impl PromptLayout {
+             if text.is_empty() {
+                 return;
+             }
++            let text = if keyword.is_some() { text } else { crate::by_hand::mask(&text).into_owned() };
+             let g = painter.layout(text, font.clone(), color, width);
+             if layout.cursor.x > 0.0 && layout.cursor.x + g.size().x > width {
+                 layout.cursor.x = 0.0;
+@@ -1045,7 +1055,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
+             p.rect_filled(hr, 3.0, t.cmd_history);
+         }
+         for (i, l) in lines.iter().enumerate() {
+-            p.text(pos2(hr.left() + 8.0, hr.top() + 1.0 + lh * i as f32), egui::Align2::LEFT_TOP, l, crate::theme::small(), t.text_dim);
++            p.text(pos2(hr.left() + 8.0, hr.top() + 1.0 + lh * i as f32), egui::Align2::LEFT_TOP, crate::by_hand::mask(l), crate::theme::small(), t.text_dim);
+         }
+     }
+     p.rect_filled(bar, 3.0, t.cmd_bg);
+@@ -1231,7 +1241,7 @@ fn history_window(app: &CadApp, ui: &mut egui::Ui, r: Rect) {
+             for l in log.get(rows).into_iter().flatten() {
+                 let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), LINE_H), Sense::hover());
+                 let p = ui.painter().with_clip_rect(row.intersect(ui.clip_rect()));
+-                p.text(pos2(row.left(), row.center().y), egui::Align2::LEFT_CENTER, l, crate::theme::small(), t.text_dim);
++                p.text(pos2(row.left(), row.center().y), egui::Align2::LEFT_CENTER, crate::by_hand::mask(l), crate::theme::small(), t.text_dim);
+             }
+         },
+     );
+diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
+index fca2b30..00dcdac 100644
+--- a/crates/ui-egui/src/control.rs
++++ b/crates/ui-egui/src/control.rs
+@@ -331,7 +331,7 @@ fn key_from(name: &str) -> Option<egui::Key> {
+ }
+ 
+ pub fn handle(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -> Outcome {
+-    let out = handle_request(app, ctx, req);
++    let out = crate::by_hand::control(|| handle_request(app, ctx, req));
+     // A command the request ran may have asked for a bar (MENUBAR, TOOLBAR): apply it before
+     // the next request, so a later query or `ui.set` sees the bars as they are now.
+     app.sync_bars();
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 9d24dbe..41e38c0 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -43,6 +43,7 @@ pub mod framework;
+ // The Find and Replace window behind the FIND command.
+ pub mod arraydlg;
+ pub mod finddlg;
++mod by_hand;
+ pub mod hatchdlg;
+ mod line_editor;
+ mod mtext_editor;
+@@ -773,6 +774,9 @@ impl CadApp {
+         if self.file_providers.busy() && matches!(id, "close" | "closeall" | "revert") {
+             return Err("finish or cancel the pending file provider operation before closing or reverting".into());
+         }
++        if by_hand::refuses(self, id) {
++            return Err("off in the by-hand setup".into());
++        }
+         if let Some(r) = menus::run_ui_command(self, id, &params) {
+             return r;
+         }
+@@ -806,6 +810,9 @@ impl CadApp {
+ 
+     /// Start a command as if typed (interactive when it has prompts).
+     pub fn start(&mut self, name: &str) {
++        if by_hand::refuses(self, name) {
++            return;
++        }
+         // Scripts and LISP files are typed commands by another route.
+         if cmdline::controls_only() && matches!(name.to_ascii_lowercase().as_str(), "script" | "appload" | "ap") {
+             self.session.echo("Scripts and LISP are off.");
+@@ -849,8 +856,14 @@ impl CadApp {
+             self.start(&name);
+             return None;
+         }
++        if by_hand::refuses_text(self, text) {
++            return None;
++        }
+         if !self.session.prompting() {
+             let first = text.split_whitespace().next().unwrap_or("");
++            if !first.is_empty() && by_hand::refuses(self, first) {
++                return None;
++            }
+             // `cmd {json}` is a programmatic call: the engine runs it with those parameters.
+             let json_form = text.trim_start().get(first.len()..).is_some_and(|rest| rest.trim_start().starts_with('{'));
+             // A name typed with the Greek keyboard layout active (ΨΛΟΣΕ for CLOSE) is the Latin name's
+diff --git a/crates/ui-egui/src/palettes.rs b/crates/ui-egui/src/palettes.rs
+index 1f5b26a..7202ff8 100644
+--- a/crates/ui-egui/src/palettes.rs
++++ b/crates/ui-egui/src/palettes.rs
+@@ -1271,6 +1271,10 @@ fn several_attribute_rows(
+ fn drawing_properties(app: &mut CadApp, ui: &mut egui::Ui) {
+     let t = Tokens::get();
+     properties_header(app, ui);
++    if crate::by_hand::on() {
++        ui.label("Positions and sizes aren't shown here.");
++        return;
++    }
+     let sel = app.session.selection();
+     let uid = app.session.state().ok().map(|st| st.uid);
+     let Ok(d) = app.session.doc() else { return };
+diff --git a/crates/ui-egui/src/quick.rs b/crates/ui-egui/src/quick.rs
+index 0badb79..328e055 100644
+--- a/crates/ui-egui/src/quick.rs
++++ b/crates/ui-egui/src/quick.rs
+@@ -259,6 +259,9 @@ fn ro_row(ui: &mut egui::Ui, label: &str, v: String) {
+ 
+ /// The Quick Properties palette, near where the selection was made.
+ pub fn quick_properties(app: &mut CadApp, ctx: &egui::Context) {
++    if crate::by_hand::on() {
++        return;
++    }
+     let sid = egui::Id::unique("qp_state");
+     let sel = app.session.selection();
+     let active = app.session.settings.qpmode
+diff --git a/crates/ui-egui/src/shortcut_menus.rs b/crates/ui-egui/src/shortcut_menus.rs
+index d56643e..d30c149 100644
+--- a/crates/ui-egui/src/shortcut_menus.rs
++++ b/crates/ui-egui/src/shortcut_menus.rs
+@@ -164,7 +164,7 @@ pub fn choose(app: &mut CadApp, ctx: &egui::Context, id: &str) {
+             app.session.echo(e);
+         }
+     } else if id == "cmdline:copy" {
+-        ctx.copy_text(app.session.log.join("\n"));
++        ctx.copy_text(crate::by_hand::mask(&app.session.log.join("\n")).into_owned());
+     } else if let Some(rest) = id.strip_prefix("drawing:") {
+         let Some((op, index)) = rest.split_once(':') else { return };
+         let Ok(index) = index.parse::<usize>() else { return };

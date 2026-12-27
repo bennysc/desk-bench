@@ -60,7 +60,8 @@ class Task:
     max_steps: int = 100
     # Set for generated variations. The tasks in the benchmark leave both open, and the run decides.
     world: dict[str, Any] = field(default_factory=dict)  # see world.py
-    mode: str = ""  # "standard" or "controls" if the task is only fair in one of them, and then it always runs there
+    # "standard", "controls" or "by-hand" if the task is only fair in one of them. Then it always runs there.
+    mode: str = ""
     canary: str = CANARY
 
     @property

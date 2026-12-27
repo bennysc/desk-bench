@@ -18,5 +18,6 @@ class NoRoute(ValueError):
     """There is no reliable way to do this by mouse and keyboard."""
 
 
-def module(app: str) -> Any:
-    return import_module(f"{__name__}.{app}")
+def module(app: str, setup: str = "") -> Any:
+    """Work by hand has a table of its own, since nothing exact can be typed there."""
+    return import_module(f"{__name__}.{app}" + ("_by_hand" if setup == "by-hand" else ""))

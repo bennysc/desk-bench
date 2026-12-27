@@ -146,7 +146,7 @@ class QcadServer(SolidServer):
         }
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
-        """Where a control is on screen, by the name the app gives it. For our own tests and scripted solutions only."""
+        """Where a control is on screen, by the name the app gives it. For our own tests and the oracle only."""
         found: list[int] = self.e.app.ask("control", label)
         return found
 

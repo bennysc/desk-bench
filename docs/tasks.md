@@ -1,6 +1,6 @@
 # The tasks of v0.1
 
-One of the two tasks of every template. The films show our scripted solution, which sits the same test as a model. Every
+One of the two tasks of every template. The films show the oracle, a scripted run that sits the same test as a model. Every
 picture is a screenshot the run really made; only the pace is ours.
 
 The trials ran on subscriptions or cheap models and served to choose tasks. They are not scores: there are few of them, both
@@ -9,7 +9,7 @@ our time limit or the longest answer its maker allows. It is not counted.
 
 ## `nest`: plan how irregular parts fit on a plate
 
-CADCraft. [Film of the solution](films/nest.mp4), 80 steps.
+CADCraft. [Film of the oracle](films/nest.mp4), 80 steps.
 
 | Before | After |
 |---|---|
@@ -25,7 +25,7 @@ CADCraft. [Film of the solution](films/nest.mp4), 80 steps.
 
 ## `backplane`: lay out odd shapes under several rules at once
 
-CADCraft. [Film of the solution](films/backplane.mp4), 55 steps.
+CADCraft. [Film of the oracle](films/backplane.mp4), 55 steps.
 
 | Before | After |
 |---|---|
@@ -41,7 +41,7 @@ CADCraft. [Film of the solution](films/backplane.mp4), 55 steps.
 
 ## `workshop`: lay out odd shapes under several rules at once
 
-CADCraft. [Film of the solution](films/workshop.mp4), 55 steps.
+CADCraft. [Film of the oracle](films/workshop.mp4), 55 steps.
 
 | Before | After |
 |---|---|
@@ -54,7 +54,7 @@ CADCraft. [Film of the solution](films/workshop.mp4), 55 steps.
 
 ## `wires`: follow one line through a sheet too dense to read at once
 
-CADCraft. [Film of the solution](films/wires.mp4), 12 steps.
+CADCraft. [Film of the oracle](films/wires.mp4), 12 steps.
 
 | Before | After |
 |---|---|
@@ -67,7 +67,7 @@ CADCraft. [Film of the solution](films/wires.mp4), 12 steps.
 
 ## `approved`: find every difference between two large layouts
 
-CADCraft. [Film of the solution](films/approved.mp4), 29 steps.
+CADCraft. [Film of the oracle](films/approved.mp4), 29 steps.
 
 | Before | After |
 |---|---|
@@ -80,7 +80,7 @@ CADCraft. [Film of the solution](films/approved.mp4), 29 steps.
 
 ## `stack`: turn loose blocks in 3D so that they close up
 
-SolidCraft. [Film of the solution](films/stack.mp4), 48 steps.
+SolidCraft. [Film of the oracle](films/stack.mp4), 48 steps.
 
 | Before | After |
 |---|---|
@@ -95,7 +95,7 @@ SolidCraft. [Film of the solution](films/stack.mp4), 48 steps.
 
 ## `machine`: work on a part from every side, from a drawing
 
-SolidCraft. [Film of the solution](films/machine.mp4), 90 steps.
+SolidCraft. [Film of the oracle](films/machine.mp4), 90 steps.
 
 | Before | After |
 |---|---|
@@ -108,7 +108,7 @@ SolidCraft. [Film of the solution](films/machine.mp4), 90 steps.
 
 ## `resize`: build the rule by which a part grows, not just its size
 
-SolidCraft. [Film of the solution](films/resize.mp4), 91 steps.
+SolidCraft. [Film of the oracle](films/resize.mp4), 91 steps.
 
 | Before | After |
 |---|---|
@@ -121,7 +121,7 @@ SolidCraft. [Film of the solution](films/resize.mp4), 91 steps.
 
 ## `atlas`: fit shapes together, then work out the turns and shifts
 
-MaterialCraft. [Film of the solution](films/atlas.mp4), 82 steps.
+MaterialCraft. [Film of the oracle](films/atlas.mp4), 82 steps.
 
 | Before | After |
 |---|---|
@@ -137,7 +137,7 @@ MaterialCraft. [Film of the solution](films/atlas.mp4), 82 steps.
 
 ## `relink`: undo a chain of picture operations in the mind
 
-MaterialCraft. [Film of the solution](films/relink.mp4), 9 steps.
+MaterialCraft. [Film of the oracle](films/relink.mp4), 9 steps.
 
 | Before | After |
 |---|---|
@@ -153,7 +153,7 @@ MaterialCraft. [Film of the solution](films/relink.mp4), 9 steps.
 
 ## `mitred`: cut parts with slanted edges from a sheet
 
-QCAD. [Film of the solution](films/mitred.mp4), 131 steps.
+QCAD. [Film of the oracle](films/mitred.mp4), 131 steps.
 
 | Before | After |
 |---|---|
@@ -169,7 +169,7 @@ QCAD. [Film of the solution](films/mitred.mp4), 131 steps.
 
 ## `rust`: cut parts from a sheet with bad spots
 
-QCAD. [Film of the solution](films/rust.mp4), 99 steps.
+QCAD. [Film of the oracle](films/rust.mp4), 99 steps.
 
 | Before | After |
 |---|---|
@@ -182,7 +182,7 @@ QCAD. [Film of the solution](films/rust.mp4), 99 steps.
 
 ## `index`: put turned map sheets back in order
 
-RustGIS. [Film of the solution](films/index.mp4), 40 steps.
+RustGIS. [Film of the oracle](films/index.mp4), 40 steps.
 
 | Before | After |
 |---|---|
@@ -195,7 +195,7 @@ RustGIS. [Film of the solution](films/index.mp4), 40 steps.
 
 ## `runoff`: see from contours where the rain runs
 
-RustGIS. [Film of the solution](films/runoff.mp4), 30 steps.
+RustGIS. [Film of the oracle](films/runoff.mp4), 30 steps.
 
 | Before | After |
 |---|---|
@@ -208,7 +208,7 @@ RustGIS. [Film of the solution](films/runoff.mp4), 30 steps.
 
 ## `masts`: see from contours which sites have a clear line of sight
 
-QGIS. [Film of the solution](films/masts.mp4), 8 steps.
+QGIS. [Film of the oracle](films/masts.mp4), 8 steps.
 
 | Before | After |
 |---|---|
@@ -222,7 +222,7 @@ QGIS. [Film of the solution](films/masts.mp4), 8 steps.
 
 ## `estate`: discover the one shape that splits a region evenly
 
-QGIS. [Film of the solution](films/estate.mp4), 8 steps.
+QGIS. [Film of the oracle](films/estate.mp4), 8 steps.
 
 | Before | After |
 |---|---|

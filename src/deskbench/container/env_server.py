@@ -5,6 +5,7 @@ The container has no network, so stdin and stdout are the only way in or out. St
 
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -89,6 +90,11 @@ class Server:
         for command, params in setup:
             self.e.ex(command, params)
             time.sleep(0.5)
+        if os.environ.get("CADCRAFT_BY_HAND") == "1":  # numbers are off, so right angles come from the lock
+            self.e.ex("ortho", {"on": True})
+            # Ends and centres. Where an edge lies on another one, turned by the smallest rounding error, the app finds a
+            # crossing of the two anywhere along them and would snap to that.
+            self.e.ex("setvar", {"name": "OSMODE", "value": 5})
 
     def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         e = self.e
@@ -164,7 +170,7 @@ class Server:
         }
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
-        """Where a control is, in screen pixels. For our own tests and scripted solutions only."""
+        """Where a control is, in screen pixels. For our own tests and the oracle only."""
         scale = self.box[2] / self.e.call("ui.inspect")["window"][0]
         for i in self.elements():
             x, y, w, h = i["rect"]
@@ -173,7 +179,7 @@ class Server:
         raise ValueError(f"no {role} labelled {label!r}")
 
     def pixel(self, x: float, y: float) -> list[int]:
-        """Where a point of the drawing is on screen. For our own tests and scripted solutions only."""
+        """Where a point of the drawing is on screen. For our own tests and the oracle only."""
         ui = self.e.call("ui.inspect")
         scale, view, (left, top, w, h) = self.box[2] / ui["window"][0], ui["view"], ui["canvasRect"]
         k = h / view["height"]

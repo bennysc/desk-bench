@@ -309,7 +309,7 @@ class SolidServer(env_server.Server):
         }
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
-        """Where a control is on screen, by the name the app gives it. For our own tests and scripted solutions only."""
+        """Where a control is on screen, by the name the app gives it. For our own tests and the oracle only."""
         found = self.e.handles()
         if label not in found:
             raise ValueError(f"no control named {label!r}")
@@ -320,7 +320,7 @@ class SolidServer(env_server.Server):
         return sorted(self.e.handles())
 
     def spot(self, **where: Any) -> list[int]:
-        """Where a place in the design or in the open sketch is on screen. For scripted solutions only."""
+        """Where a place in the design or in the open sketch is on screen. For the oracle only."""
         return [round(v * self.scale) for v in self.e.call("ui.at", where)]
 
 

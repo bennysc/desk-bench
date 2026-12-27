@@ -19,6 +19,7 @@ from . import (
     masts,
     nesting,
     packing,
+    placing,
     relinking,
     resizing,
     runoff,
@@ -1145,9 +1146,11 @@ PUBLIC |= (
     | masts.PUBLIC
     | estates.PUBLIC
     | runoff.PUBLIC
+    | placing.PUBLIC
 )
 
 
 def make(template: Template, seed: int, i: int) -> Task:
     # The template's name is part of the seed, so adding a template never changes another one's tasks.
-    return template(Random(f"{seed}:{template.__name__}:{i}"), i)
+    name = template.__name__
+    return template(Random(f"{seed}:{placing.SEEDS.get(name, name)}:{i}"), i)

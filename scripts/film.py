@@ -1,10 +1,11 @@
 """Turn a run into a short film: the pointer moves to every click, the keys that are sent are shown, the end is held.
 
-uv run --with imageio-ffmpeg python scripts/film.py RUN_FOLDER OUT.mp4 [--width 1280] [--seconds 24]
+uv run --with imageio-ffmpeg --with numpy --with scipy python scripts/film.py RUN_FOLDER OUT.mp4 [--width 1280] [--seconds 24]
 
 Every picture is a screenshot that the run really made. Only the time between two of them is made up: a run with many
 steps is shown faster, and the time a model spent thinking is cut to a caption. A panel shows every key press, typed text
-and click as it is sent. For our own scripted solution it also shows the command that these steps carry out. Stills of the
+and click as it is sent. For the oracle it also shows the command that these steps carry out. When a menu or a dialog
+opens, the film waits a moment, so that it can be read. Stills of the
 start and the end land next to the film, without the panel.
 """
 
@@ -19,16 +20,18 @@ from typing import Any
 
 import imageio_ffmpeg  # type: ignore[import-not-found]
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from popups import opened, popups
 
 FPS = 30
 SLOWEST, FASTEST = 1.2, 0.3  # seconds per step
+READ, READ_ALL = 1.1, 14  # seconds to read a menu that opens, and for all of them together
 INK, PAPER, MARK = (24, 24, 27), (250, 250, 249), (225, 60, 40)
 PANEL, PALE, CAP = (24, 24, 27, 225), (212, 212, 216), (250, 250, 249)
 MARGIN = 16
 Shot = Image.Image
 Font = ImageFont.FreeTypeFont | ImageFont.ImageFont
 Chip = tuple[str, str]  # what is done ("click", or nothing), and the key or text on the cap
-Note = dict[str, Any]  # the command that a step belongs to, and the step as the solution names it
+Note = dict[str, Any]  # the command that a step belongs to, and the step as the oracle names it
 
 # What the buttons say to a person, where our name for them is the one inside the app.
 BUTTONS = {
@@ -62,7 +65,7 @@ def short(v: object) -> str:
 
 
 def command_text(step: dict[str, Any]) -> str:
-    """One command of a solution on one line, without the helper data for finding things on screen."""
+    """One command of the oracle on one line, without the helper data for finding things on screen."""
     left_out = {"cmd", "id", "spots", "references", "direction", "column", "row"}
     if step["cmd"].startswith("graph.node"):
         left_out -= {"id"}
@@ -71,7 +74,7 @@ def command_text(step: dict[str, Any]) -> str:
 
 
 def notes(task_id: str) -> list[Note]:
-    """For every step of our solution, the command it belongs to. Compiles the task again, in a container."""
+    """For every step of the oracle, the command it belongs to. Compiles the task again, in a container."""
     from deskbench.build import solve
     from deskbench.env import SETUPS, ContainerEnv
     from deskbench.task import public_tasks
@@ -100,7 +103,7 @@ def notes_of(run: Path, steps: list[dict[str, Any]]) -> list[Note]:
         kept.write_text(json.dumps(notes(run.name.split("_")[0])), encoding="utf-8")
     found: list[Note] = json.loads(kept.read_text(encoding="utf-8"))
     if len(found) != len(steps) - 1:  # the last step only says that it is finished
-        raise SystemExit(f"{run.name}: {len(steps)} steps were recorded, the solution has {len(found)}")
+        raise SystemExit(f"{run.name}: {len(steps)} steps were recorded, the oracle has {len(found)}")
     return found
 
 
@@ -245,6 +248,9 @@ def film(run: Path, out: Path, width: int, seconds: float) -> None:
         pipe.stdin.write(im.tobytes())
         return im
 
+    order = [s["step"] for s in steps]
+    menus = opened(popups(run, order), order)
+    read = round(min(READ, READ_ALL / max(1, len(menus))) * FPS)
     pace = min(SLOWEST, max(FASTEST, seconds / max(1, len(steps))))
     each = round(pace * FPS)  # pictures per step
     at, n = (width / 2, height / 2), len(steps)
@@ -261,6 +267,8 @@ def film(run: Path, out: Path, width: int, seconds: float) -> None:
             words = f"Thinks for {thinking / 60:.0f} min" if thinking >= 90 else f"Thinks for {thinking:.0f} s"
             for _ in range(round(1.6 * FPS)):
                 put(shot, words, i / n, at, 0, before)
+        for _ in range(read if step["step"] in menus else 0):
+            put(shot, f"Step {i} of {n}", i / n, at, 0, before)
         new = chips(action, note["op"], note["command"]) if note else chips(action, [])
         sent = [*sent, *new][-12:]
         after = panel(size, note, sent) if new else before

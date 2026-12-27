@@ -215,7 +215,7 @@ class GisServer(SolidServer):
         }
 
     def spot(self, **where: Any) -> list[int]:
-        """Where a layer in the list is, or a cell of the open table. For scripted solutions only."""
+        """Where a layer in the list is, or a cell of the open table. For the oracle only."""
         if "layer" in where:
             names = [layer["name"] for layer in self.e.ask("list_layers")["layers"]]
             return [108, 326 + 31 * names.index(where["layer"])]

@@ -1,6 +1,6 @@
-"""Which runs stand next to each other in the films of docs/versus: our solution, a model that solves the task, one that fails.
+"""Which runs stand next to each other in the films of docs/versus: the oracle, a model that solves the task, one that fails.
 
-uv run --with imageio-ffmpeg python scripts/pairs.py [TASK...]
+uv run --with imageio-ffmpeg --with numpy --with scipy python scripts/pairs.py [TASK...]
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def main() -> None:
             ]
             found.append(next(r["folder"] for r in rows if (r["outcome"] == "solved") == right))
         command = [sys.executable, str(HERE / "scripts" / "side_by_side.py"), str(out / f"{name}.mp4")]
-        jobs.append(command + [f"Our solution={ours}", f"{best}={found[0]}", f"{worst}={found[1]}"])
+        jobs.append(command + [f"Oracle={ours}", f"{best}={found[0]}", f"{worst}={found[1]}"])
     for i in range(0, len(jobs), 4):
         if any(p.wait() for p in [subprocess.Popen(j) for j in jobs[i : i + 4]]):
             raise SystemExit("a film failed")

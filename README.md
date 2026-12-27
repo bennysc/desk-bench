@@ -5,7 +5,7 @@ else. Code checks the finished drawing exactly.
 
 ![A plate and the ten parts to cut from it](docs/films/nest-start.jpg)
 
-[deskbench.ai](https://deskbench.ai) · [All tasks, with films](docs/tasks.md) · [Models next to our solution](docs/versus) · [Dev log](docs/devlog.md) · [Roadmap](docs/roadmap.md)
+[deskbench.ai](https://deskbench.ai) · [All tasks, with films](docs/tasks.md) · [Models next to the oracle](docs/versus) · [Dev log](docs/devlog.md) · [Roadmap](docs/roadmap.md)
 
 > **v0.1 is a preview.** 32 tasks in six apps, meant to show that the framework works. It is too small to rank models by.
 
@@ -33,14 +33,17 @@ space, in work that a person might really have to do. The clicking is the easy p
 
 ## Why the results can be trusted
 
-- **One source.** A small program of app commands and the prompt come from the same numbers. The goal and the scripted solution are
+- **One source.** A small program of app commands and the prompt come from the same numbers. The goal and the oracle, a scripted run, are
   worked out from it, so they cannot disagree.
-- **Every task is proven solvable.** The scripted solution uses only mouse and keyboard, and sits the same test as a model at two
+- **Every task is proven solvable.** The oracle uses only mouse and keyboard, and sits the same test as a model at two
   screen sizes. It has to be perfect.
 - **One right answer.** Where the answer has to be found, a solver shows that no other one fits. The prompt states every rule that is graded.
 - **Only the result counts.** Any route is fine. Clicks are never compared with ours, and no result hangs on the exact pixel.
 - **No ways around it.** The app runs in a container without network. Models do write solvers wherever an app lets them:
   in LISP, in a number field, in a map filter. Where that would replace the ability we test, it is switched off in the app itself, and the prompt says nothing about it.
+- **Three setups.** *Standard* leaves the app as it is. *Controls only* switches typed commands and scripting off. *By hand* (CADCraft)
+  also refuses typed numbers and hides positions, so parts have to be picked up, turned and snapped into place. The switch is in the
+  app, never in the prompt.
 - **Frozen versions.** `bench/v0.1.json` holds a checksum of every task. A version never changes.
 
 ## Try it

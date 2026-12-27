@@ -56,6 +56,7 @@ class Look:
     entities: list[dict[str, Any]]
     names: dict[str, list[str]]
     view: list[list[float]]
+    LOW = 95  # how far up the command line reaches after a few commands, when their last three lines show above it
 
     def safe(self, x: float, y: float) -> bool:
         """Whether a click here reaches the drawing, and not something that floats over it, on every screen size."""
@@ -69,7 +70,7 @@ class Look:
             (left, top), (ox, oy) = px(x, y), px(0, 0)
             if not (12 < left < w - 12 and 30 < top < h - 12):  # the edge, and the view name along the top
                 return False
-            if covered(left, top, w, h, low=95):  # after a few commands, their last three lines show above it
+            if covered(left, top, w, h, low=self.LOW):
                 return False
             if not (0 <= ox <= w and 0 <= oy <= h):
                 ox, oy = 20, h - 20  # the axes icon moves to the corner when 0,0 is out of view

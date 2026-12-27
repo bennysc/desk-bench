@@ -150,12 +150,12 @@ class QgisServer(SolidServer):
         return found
 
     def button(self, label: str, max_width: float = 60, role: str = "button") -> list[int]:
-        """Where a control is on screen, by the name the app gives it. For our own tests and scripted solutions only."""
+        """Where a control is on screen, by the name the app gives it. For our own tests and the oracle only."""
         found: list[int] = self.e.app.ask("control", label)
         return found
 
     def spot(self, **where: Any) -> list[int]:
-        """Where a layer in the list is, or a cell of the open table. For scripted solutions only."""
+        """Where a layer in the list is, or a cell of the open table. For the oracle only."""
         found: list[int] = self.e.app.ask("layer", where["layer"]) if "layer" in where else self.e.app.ask("cell", *where["cell"])  # fmt: skip
         return found
 

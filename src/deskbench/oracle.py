@@ -1,4 +1,4 @@
-"""The oracle: a compiled solution that takes the test exactly as a model does.
+"""The oracle: a compiled run that takes the test exactly as a model does.
 
 It answers through the same messages and the same actions, and only acts on a change after it has been told about it.
 Unlike a model it may look up where a button or a point of the drawing is on screen.
@@ -17,10 +17,10 @@ from .task import Op, Step, Task
 
 
 def compile_steps(
-    steps: list[Step], states: list[Any], names: list[Any], view: Any, app: str = "cadcraft"
+    steps: list[Step], states: list[Any], names: list[Any], view: Any, app: str = "cadcraft", setup: str = ""
 ) -> list[list[Op]]:
     """Mouse and keyboard steps for each command. `states` and `names` are from just before each one."""
-    out, m = [], module(app)
+    out, m = [], module(app, setup)
     for step, state, name in zip(steps, states, names, strict=True):
         out.append(m.recipe(step, m.Look(state, name, view)))
         if step["cmd"] == "view":

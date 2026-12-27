@@ -33,7 +33,7 @@ def solve(env: ContainerEnv, task: Task) -> dict[str, Any]:
     every: list[Step] = [*task.steps, *(s for stage in task.stages for s in stage.steps)]
     made = env.replay([task.start, *([s] for s in every)])
     states, names, n = made["states"], made["names"], len(task.steps)
-    ops = compile_steps(every, states[:-1], names[:-1], task.view, task.app)
+    ops = compile_steps(every, states[:-1], names[:-1], task.view, task.app, task.mode)
     begin, goal = facts(states[0]), facts(states[n])
     task.begin = [f.to_json() for f in begin]
     task.goal, task.oracle = [f.to_json() for f in goal], [op for o in ops[:n] for op in o]
@@ -92,6 +92,7 @@ def _doable_without_looking(task: Task, every: list[Step], made: dict[str, Any])
             [made["names"][k] for k in keep],
             task.view,
             task.app,
+            task.mode,
         )
     except NoRoute:
         return False
@@ -253,7 +254,9 @@ GUI_CHECKS: list[tuple[Setup, tuple[int, int]]] = [("controls", (1920, 1080)), (
 
 
 def gui_checks(task: Task) -> list[tuple[Setup, tuple[int, int]]]:
-    """Both screens, each with the other setup. An app that has only one gets that twice."""
+    """Both screens, each with the other setup. An app that has only one gets that twice, and so does work by hand."""
+    if task.mode == "by-hand":
+        return [("by-hand", size) for _, size in GUI_CHECKS]
     return [(s if s in SETUPS[task.app] else SETUPS[task.app][0], size) for s, size in GUI_CHECKS]
 
 
