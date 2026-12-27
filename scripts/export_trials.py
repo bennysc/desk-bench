@@ -40,6 +40,8 @@ def versions(task: Task) -> set[str]:
 
 
 def outcome(task: Task, r: dict[str, Any]) -> str:
+    if r["end"] == "cli_timeout":
+        return "out of time"
     if r["grade"]["passed"]:
         return "solved"
     if r["end"] != "done":
@@ -47,8 +49,8 @@ def outcome(task: Task, r: dict[str, Any]) -> str:
     return "gave up" if untouched(task, r) else "wrong result"  # it stopped by itself, having changed nothing
 
 
-def counted(version: str, more: list[str]) -> list[dict[str, Any]]:
-    """One row per counted trial, with the folder it is in."""
+def counted(version: str, more: list[str], late: bool = False) -> list[dict[str, Any]]:
+    """One row per counted trial, with the folder it is in. With late, also those that our time limit stopped: they do not count."""
     known: dict[str, tuple[Task, str]] = {}
     for t in public_tasks([version]):
         for setup in {t.mode, "standard"}:
@@ -64,7 +66,8 @@ def counted(version: str, more: list[str]) -> list[dict[str, Any]]:
                 continue
             for path in (root / "runs" / f"try-{batch['when']}").glob(f"{batch['task']}_*/result.json"):
                 r = json.loads(path.read_text(encoding="utf-8"))
-                if r["run"] in seen or not r["valid"] or r["short"] not in batch["solved"]:
+                timed_out = late and r["end"] == "cli_timeout"
+                if r["run"] in seen or not (r["valid"] or timed_out) or r["short"] not in batch["solved"]:
                     continue
                 seen.add(r["run"])
                 rows.append(
